@@ -16,6 +16,7 @@ import { createClonedWalletAdapter } from "../nomad/adapters/clonedWalletAdapter
 import type { NomadOverlayAdapters } from "../nomad/adapters/walletAdapter";
 
 import { approvalGate } from "./approvalBroker";
+import { securePocketStore } from "./pocketStore";
 import { getSessionSeedCopy, isSessionUnlocked } from "./sessionVault";
 import { getWalletMeta, lockWallet, setNativeBalanceSource } from "./walletService";
 
@@ -31,6 +32,7 @@ function buildEngine(): NomadWalletEngine {
   return new NomadWalletEngine({
     session,
     approval: approvalGate,
+    pocket: securePocketStore,
     bitcoin: createEsploraProvider(),
     evm: sepoliaRpc ? createSepoliaProvider(sepoliaRpc) : undefined,
   });

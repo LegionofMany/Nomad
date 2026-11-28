@@ -43,6 +43,7 @@ export function TransactionApprovalHost() {
             <Row label="Amount" value={`${r.amount} ${r.assetSymbol}`} />
             <Row label="Network fee (max)" value={`${r.feeEstimate} ${r.feeAssetSymbol}`} />
             {r.memo ? <Row label="Note" value={r.memo} /> : null}
+            {r.pocketNote ? <Row label="Travel Pocket" value={r.pocketNote} /> : null}
           </ScrollView>
           <Text style={styles.hint}>Check the full "To" address. Signing cannot be undone.</Text>
           <View style={styles.actions}>

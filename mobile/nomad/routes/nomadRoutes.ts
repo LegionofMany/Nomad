@@ -15,6 +15,7 @@ import ReceiveBitcoinScreen from '../../screens/ReceiveBitcoinScreen';
 import SwapScreen from '../../screens/SwapScreen';
 import TravelModeScreen from '../../screens/TravelModeScreen';
 import TopUpTravelPocketScreen from '../../screens/TopUpTravelPocketScreen';
+import TripLimitScreen from '../../screens/TripLimitScreen';
 import ApprovePOSTransactionScreen from '../../screens/ApprovePOSTransactionScreen';
 import SecurityCenterScreen from '../../screens/SecurityCenterScreen';
 import DeviceIntegrityScreen from '../../screens/DeviceIntegrityScreen';
@@ -49,6 +50,7 @@ export type NomadOverlayRouteName =
   | 'Swap'
   | 'TravelMode'
   | 'TopUpTravelPocket'
+  | 'TripLimit'
   | 'ApprovePOSTransaction'
   | 'SecurityCenter'
   | 'DeviceIntegrity'
@@ -105,6 +107,7 @@ export const nomadOverlayRoutes: NomadOverlayRoute[] = [
   { name: 'Swap', component: SwapScreen, area: 'wallet' },
   { name: 'TravelMode', component: TravelModeScreen, area: 'travel' },
   { name: 'TopUpTravelPocket', component: TopUpTravelPocketScreen, area: 'travel' },
+  { name: 'TripLimit', component: TripLimitScreen, area: 'travel' },
   { name: 'ApprovePOSTransaction', component: ApprovePOSTransactionScreen, area: 'travel' },
   { name: 'SecurityCenter', component: SecurityCenterScreen, area: 'security' },
   { name: 'DeviceIntegrity', component: DeviceIntegrityScreen, area: 'security' },

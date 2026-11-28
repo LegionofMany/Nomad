@@ -7,6 +7,7 @@
  */
 
 import type { NomadTransactionHistoryItem } from "../../mobile/nomad/adapters/walletAdapter";
+import type { PocketStore } from "./pocket";
 
 /** The engine is TESTNET-ONLY. These are the only chains it will touch. */
 export const BITCOIN_TESTNET_ID = "bitcoin-testnet";
@@ -35,6 +36,8 @@ export interface TransactionReview {
   feeEstimate: string;
   feeAssetSymbol: string;
   memo?: string;
+  /** Set when a Travel Pocket is open: how much of the trip allowance is left after this send. */
+  pocketNote?: string;
 }
 
 /** Every signature requires the owner to approve a human-readable review. */
@@ -73,4 +76,6 @@ export interface EngineConfig {
   bitcoin?: BitcoinProvider;
   evm?: EvmChainProvider;
   now?: () => Date;
+  /** Where the Travel Pocket is kept. Without it, the engine has no pocket feature. */
+  pocket?: PocketStore;
 }

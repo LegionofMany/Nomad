@@ -22,7 +22,7 @@ const uniqueRoutes = new Set(registeredRoutes);
 const numberedPages = [...coverage.matchAll(/pageNumber:\s*(\d+)/g)].map((match) => Number(match[1]));
 
 // 29 original routes + the phone-only Onboarding, EcosystemApp and More routes. The 26 approved pages below are unchanged.
-invariant(registeredRoutes.length === 32, `Expected 32 registered routes; found ${registeredRoutes.length}.`);
+invariant(registeredRoutes.length === 33, `Expected 33 registered routes; found ${registeredRoutes.length}.`);
 invariant(uniqueRoutes.size === registeredRoutes.length, 'Nomad route names must be unique.');
 invariant(numberedPages.length === 26, `Expected 26 numbered Nomad pages; found ${numberedPages.length}.`);
 invariant(numberedPages.every((value, index) => value === index + 1), 'Nomad page numbers must be continuous from 1 through 26.');

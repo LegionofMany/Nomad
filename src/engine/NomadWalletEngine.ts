@@ -35,6 +35,8 @@ import type { EvmTransferPlan } from "./evm";
 import { NomadEngineError, invalid, locked, noProvider, toFailure } from "./errors";
 import { assertBitcoinTestnetAddress, assertEvmAddress, parseBtcAmountToSats, parseEthAmountToWei } from "./validate";
 import { BITCOIN_TESTNET_ID, EVM_SEPOLIA_ID } from "./types";
+import { buildPocket, checkSpend, describePocket, recordSpend } from "./pocket";
+import type { PocketDefinition, PocketStatus } from "./pocket";
 import type { EngineChainId, EngineConfig, TransactionReview } from "./types";
 
 const BTC_SYMBOLS = ["BTC", "TBTC"];
@@ -181,9 +183,23 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
   async signTransaction(draft: NomadTransactionDraft): Promise<NomadSignedTransaction> {
     const prepared = await this.prepare(draft);
 
+    // Travel Pocket: refuse a send over the trip allowance before the owner is even asked.
+    const pocketState = this.cfg.pocket ? await this.cfg.pocket.load() : null;
+    const spend = checkSpend(pocketState, prepared.chainId, prepared.review.amount, this.now());
+    if (!spend.ok) throw invalid(spend.message);
+    if (spend.note) prepared.review.pocketNote = spend.note;
+
     const approved = await this.cfg.approval.requestApproval(prepared.review);
     if (approved !== true) throw new NomadEngineError("rejected_signing", "You declined to sign this transaction.", true);
     await this.requireUnlocked(); // the wallet may have been locked while the review was open
+
+    // Count it as spent now (signing is the commitment), re-reading in case the pocket changed meanwhile.
+    if (this.cfg.pocket) {
+      const latest = await this.cfg.pocket.load();
+      const again = checkSpend(latest, prepared.chainId, prepared.review.amount, this.now());
+      if (!again.ok) throw invalid(again.message);
+      if (latest && spend.note) await this.cfg.pocket.save(recordSpend(latest, prepared.chainId, prepared.review.amount));
+    }
 
     if (this.pending.size >= MAX_PENDING) this.pending.delete(this.pending.keys().next().value as string);
 
@@ -239,6 +255,34 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       const signature = await new Wallet(key.privateKey).signTypedData(domain, types, value);
       return { address: key.address, signature };
     });
+  }
+
+  // ---- Travel Pocket ---------------------------------------------------
+
+  /** The current pocket, or null. An ended pocket is still returned (expired: true) so the app can offer to close it. */
+  async getTravelPocket(): Promise<PocketStatus | null> {
+    if (!this.cfg.pocket) return null;
+    return describePocket(await this.cfg.pocket.load(), this.now());
+  }
+
+  /** Opens a pocket, replacing any earlier one. Needs an unlocked wallet. */
+  async startTravelPocket(def: PocketDefinition): Promise<PocketStatus> {
+    if (!this.cfg.pocket) throw noProvider("Travel Pocket storage");
+    await this.requireUnlocked();
+    const state = buildPocket(def, this.now());
+    await this.cfg.pocket.save(state);
+    return describePocket(state, this.now()) as PocketStatus;
+  }
+
+  /** Closes the pocket. Needs an unlocked wallet. */
+  async endTravelPocket(): Promise<void> {
+    if (!this.cfg.pocket) return;
+    await this.requireUnlocked();
+    await this.cfg.pocket.save(null);
+  }
+
+  private now(): Date {
+    return this.cfg.now ? this.cfg.now() : new Date();
   }
 
   /** Only broadcasts transactions this engine signed in this session. */

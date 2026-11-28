@@ -501,6 +501,7 @@ export default function TravelModeScreen() {
         <ActionCard compact={compact} icon="scan" title="Scan to Pay" subtitle="Merchant QR" disabled={frozen} onPress={() => setScanPanelOpen((value) => !value)} />
         <ActionCard compact={compact} icon="topup" title="Top Up Pocket" subtitle="Add Funds" disabled={frozen} onPress={() => navigation.navigate('TopUpTravelPocket', { mode: 'top_up' })} />
         <ActionCard compact={compact} icon="send" title="Send to Pocket" subtitle="From Wallets" disabled={frozen} onPress={() => navigation.navigate('TopUpTravelPocket', { mode: 'wallet_transfer' })} />
+        <ActionCard compact={compact} icon="pay" title="Trip Limit" subtitle="Spending cap" onPress={() => navigation.navigate('TripLimit')} />
       </View>
 
       {scanPanelOpen ? (
