@@ -19,12 +19,15 @@ import { ConnectApprovalHost } from './components/ConnectApprovalHost';
 import { engineAdapters } from './services/engineService';
 import { runIncomingLink } from './services/connectService';
 import { isAttestLink, isConnectLink } from '../src/connect';
+import { webWalletAllowed } from './services/walletService';
 import { NomadAdaptersProvider } from './nomad';
 import { desiredRouteForStatus, nomadOverlayRoutes, type RootStackParamList } from './nomad/routes/nomadRoutes';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
-const isWebPreview = Platform.OS === 'web';
+// A web build is a read-only preview unless the demo flag EXPO_PUBLIC_NOMAD_ALLOW_WEB_WALLET=1 is set.
+// With the flag, web follows the same create / unlock flow as the phone app (testnet demo only).
+const isWebPreview = Platform.OS === 'web' && !webWalletAllowed();
 const routeTitles: Partial<Record<keyof RootStackParamList, string>> = {
   Portfolio: 'Nomad Wallet',
   VoltaireProtocols: 'Arkrilium Protocols',
@@ -65,6 +68,7 @@ const webLinking = {
       NomadWatch: 'watch',
       ClockUnlock: 'clock-unlock',
       Lock: 'lock',
+      Onboarding: 'welcome',
     },
   },
 };
