@@ -83,4 +83,17 @@ invariant(adapterContract.includes("createdBy?: 'nomad_overlay' | 'cloned_wallet
 invariant(adapterContract.includes('requiresUserApproval?: boolean'), 'Transaction drafts must support explicit owner approval.');
 invariant(adapterContract.includes('walletKeysChanged: false'), 'Recovery authorization must state that Nomad did not change wallet keys.');
 
+// Release safety: the fast key derivation is for testnet previews only, and a web wallet must stay opt-in.
+const eas = JSON.parse(read('eas.json'));
+for (const [name, profile] of Object.entries(eas.build ?? {})) {
+  const env = profile.env ?? {};
+  if (name !== 'preview' && name !== 'development') {
+    invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF=1.`);
+    invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_OPEN_WINDOW !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_OPEN_WINDOW=1.`);
+    invariant(env.EXPO_PUBLIC_NOMAD_ALLOW_WEB_WALLET !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_ALLOW_WEB_WALLET=1.`);
+  }
+}
+const walletSvc = read('services/walletService.ts');
+invariant(walletSvc.includes('assertWalletCreationAllowed();'), 'Wallet creation must be gated on web.');
+
 console.log(`Nomad completion gate passed: ${numberedPages.length} approved pages, ${registeredRoutes.length} routes, secure persistence, ordered recovery, and strict wallet boundary.`);

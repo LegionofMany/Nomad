@@ -174,11 +174,28 @@ async function reportStage(onProgress: ((label: string) => void) | undefined, la
   await new Promise((resolve) => setTimeout(resolve, 60));
 }
 
+/**
+ * A wallet made in a web browser keeps its (encrypted) seed in browser storage, which is not a secure
+ * device store. So a web build refuses to create or restore a wallet unless it is a demo build that
+ * sets EXPO_PUBLIC_NOMAD_ALLOW_WEB_WALLET=1.
+ */
+export function webWalletAllowed(): boolean {
+  if (Platform.OS !== "web") return true;
+  return process.env.EXPO_PUBLIC_NOMAD_ALLOW_WEB_WALLET === "1";
+}
+
+function assertWalletCreationAllowed(): void {
+  if (!webWalletAllowed()) {
+    throw new Error("Wallets can only be created in the Nomad phone app. This web page cannot keep a wallet safely.");
+  }
+}
+
 export async function createWallet(
   password: string,
   initialUnlockTime: ClockTime,
   onProgress?: (label: string) => void,
 ): Promise<{ mnemonic: string; evmAddress: string; timeSets: TimeSet[] }>{
+  assertWalletCreationAllowed();
   // The wallet's secret comes from 24 random Time Sets plus the password (see security/timeSets.ts).
   // The owner writes the Time Sets down; with the password they rebuild the same wallet anywhere.
   await reportStage(onProgress, "1 of 7 · Creating your 24 Time Sets");
@@ -232,6 +249,7 @@ export async function deriveWalletFromTimeSets(
 }
 
 export async function restoreWallet(mnemonic: string, password: string, initialUnlockTime: ClockTime): Promise<{ evmAddress: string }>{
+  assertWalletCreationAllowed();
   if (!validateMnemonic(mnemonic)) throw new Error("Invalid mnemonic");
 
   const masterSecret = await getOrCreateMasterSecret();

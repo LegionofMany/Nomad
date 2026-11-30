@@ -1,3 +1,4 @@
+import { fetchReqriumAddressRisk } from '../../../src/safety/reqriumAddressRisk';
 import { getWalletMeta, getWalletStatus } from '../../services/walletService';
 import { getSecureStorageMode, secureGetItem, secureSetItem, type NomadPersistenceEvidence } from '../../services/nativeStubs';
 
@@ -562,6 +563,24 @@ async function scanUrl(url: string) {
 
 async function scanAddress(address: string) {
   const analysis = analyzeAddress(address);
+  const remote = await fetchReqriumAddressRisk(process.env.EXPO_PUBLIC_REQRIUM_URL, address.trim());
+  if (remote) {
+    if (remote.status === 'flagged') {
+      analysis.score = Math.min(analysis.score, 10);
+      analysis.evidence.push('Reqrium has blacklisted this address. Do not send funds to it.');
+      analysis.summary = 'Reqrium has blacklisted this address. Do not send to it.';
+    } else if (remote.status === 'caution') {
+      analysis.score = Math.min(analysis.score, 45);
+      analysis.evidence.push(`Reqrium has ${remote.flagsCount} report(s) or flags on this address.`);
+      analysis.summary = 'Reqrium has reports on this address. Check it carefully before sending.';
+    } else if (remote.status === 'no_reports') {
+      analysis.evidence.push('Reqrium has this address on file with no reports. That is not a guarantee of safety.');
+    } else {
+      analysis.evidence.push('Reqrium has no record of this address. That does not mean it is safe.');
+    }
+  } else if (/^0x[a-fA-F0-9]{40}$/.test(address.trim())) {
+    analysis.evidence.push('Reqrium could not be reached, so only local format checks ran.');
+  }
   const record = await recordScan('address', addressLabel(address), analysis);
   return resultFromRecord(record);
 }
