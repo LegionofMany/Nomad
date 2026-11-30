@@ -17,6 +17,7 @@ import type { NomadOverlayAdapters } from "../nomad/adapters/walletAdapter";
 
 import { approvalGate } from "./approvalBroker";
 import { securePocketStore } from "./pocketStore";
+import { nomadSecurityAdapter } from "../nomad/adapters/nomadSecurityAdapter";
 import { getSessionSeedCopy, isSessionUnlocked } from "./sessionVault";
 import { getWalletMeta, lockWallet, setNativeBalanceSource } from "./walletService";
 
@@ -33,6 +34,14 @@ function buildEngine(): NomadWalletEngine {
     session,
     approval: approvalGate,
     pocket: securePocketStore,
+    freeze: {
+      // Read the stored Emergency Freeze state on every signing attempt. Only a full-wallet freeze
+      // blocks the engine; a partial one (for example Travel Pocket only) does not touch this wallet.
+      blockedReason: async () => {
+        const state = await nomadSecurityAdapter.getSecurityState();
+        return state.freezeStatus === "full" ? "Emergency Freeze is on. Nothing can be sent or paid until you release the freeze." : null;
+      },
+    },
     bitcoin: createEsploraProvider(),
     evm: sepoliaRpc ? createSepoliaProvider(sepoliaRpc) : undefined,
   });

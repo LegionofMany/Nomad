@@ -40,6 +40,14 @@ export interface TransactionReview {
   pocketNote?: string;
 }
 
+/**
+ * Emergency Freeze, enforced inside the engine so a screen or app cannot skip it. Returns a message
+ * for the owner while the wallet is frozen, or null when signing is allowed.
+ */
+export interface FreezeGuard {
+  blockedReason(): Promise<string | null>;
+}
+
 /** Every signature requires the owner to approve a human-readable review. */
 export interface ApprovalGate {
   requestApproval(review: TransactionReview): Promise<boolean>;
@@ -78,4 +86,6 @@ export interface EngineConfig {
   now?: () => Date;
   /** Where the Travel Pocket is kept. Without it, the engine has no pocket feature. */
   pocket?: PocketStore;
+  /** Emergency Freeze. When it says the wallet is frozen, nothing that moves money is signed. */
+  freeze?: FreezeGuard;
 }

@@ -181,6 +181,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
 
   /** Shows the owner a review and signs ONLY if they approve. */
   async signTransaction(draft: NomadTransactionDraft): Promise<NomadSignedTransaction> {
+    await this.assertNotFrozen();
     const prepared = await this.prepare(draft);
 
     // Travel Pocket: refuse a send over the trip allowance before the owner is even asked.
@@ -247,6 +248,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     types: Record<string, TypedDataField[]>,
     value: Record<string, unknown>
   ): Promise<{ address: string; signature: string }> {
+    await this.assertNotFrozen();
     const names = Object.keys(types ?? {});
     if (names.length !== 1 || !CONNECT_TYPED_ALLOWED.includes(names[0])) throw invalid("That kind of message cannot be signed.");
     if (!domain || typeof domain.chainId === "undefined" || !domain.verifyingContract) throw invalid("That message cannot be signed.");
@@ -279,6 +281,19 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     if (!this.cfg.pocket) return;
     await this.requireUnlocked();
     await this.cfg.pocket.save(null);
+  }
+
+  /** Emergency Freeze: refuse anything that moves money while the owner has frozen the wallet. */
+  private async assertNotFrozen(): Promise<void> {
+    if (!this.cfg.freeze) return;
+    let reason: string | null;
+    try {
+      reason = await this.cfg.freeze.blockedReason();
+    } catch {
+      // If the freeze state cannot be read, fail closed: do not sign.
+      reason = "Nomad could not check the Emergency Freeze state, so it did not sign. Try again.";
+    }
+    if (reason) throw new NomadEngineError("rejected_signing", reason, true);
   }
 
   private now(): Date {
