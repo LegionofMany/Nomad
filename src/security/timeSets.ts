@@ -21,6 +21,7 @@ import { pbkdf2 } from "@noble/hashes/pbkdf2";
 import { sha512 } from "@noble/hashes/sha2";
 
 import { isTestnetFastKdf, kdfIterations } from "./kdfPolicy";
+import { getNativePbkdf2 } from "./nativeKdf";
 
 export const TIME_SET_COUNT = 24;
 /** Standard-profile iteration count (matches the wallet's other password stretching). */
@@ -126,4 +127,22 @@ export function deriveRecoveryEntropy(sets: TimeSet[], password: string, iterati
   const enc = new TextEncoder();
   const salt = enc.encode(`nomad-recovery-v1|${sets.map(formatTimeSet).join(" ")}`);
   return pbkdf2(sha512, enc.encode(password.normalize("NFKD")), salt, { c: iterations, dkLen: 32 });
+}
+
+/**
+ * Same result as deriveRecoveryEntropy, but uses the phone's verified native key stretching when it is
+ * available (see nativeKdf.ts), so the full iteration count is quick. Falls back to JavaScript.
+ */
+export async function deriveRecoveryEntropyAsync(
+  sets: TimeSet[],
+  password: string,
+  iterations: number = kdfIterations(RECOVERY_ITERATIONS)
+): Promise<Uint8Array> {
+  const native = getNativePbkdf2();
+  if (!native) return deriveRecoveryEntropy(sets, password, iterations);
+  validateTimeSets(sets);
+  if (typeof password !== "string" || password.length === 0) throw new Error("Enter the wallet password.");
+  const enc = new TextEncoder();
+  const salt = enc.encode(`nomad-recovery-v1|${sets.map(formatTimeSet).join(" ")}`);
+  return native(enc.encode(password.normalize("NFKD")), salt, iterations, 32, "sha512");
 }

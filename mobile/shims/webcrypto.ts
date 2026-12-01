@@ -10,6 +10,7 @@ import { hmac } from '@noble/hashes/hmac';
 import { pbkdf2 } from '@noble/hashes/pbkdf2';
 import { sha256 } from '@noble/hashes/sha2';
 import * as ExpoCrypto from 'expo-crypto';
+import { nativePbkdf2Ready } from './nativePbkdf2';
 
 type KeyObj = { __nomadKey: true; kind: 'raw' | 'hmac' | 'aes'; bytes: Uint8Array };
 
@@ -38,6 +39,8 @@ const subtle = {
   },
   async deriveBits(params: any, key: KeyObj, length: number): Promise<ArrayBuffer> {
     if (algoName(params) !== 'PBKDF2') throw new Error('Only PBKDF2 is supported');
+    const native = await nativePbkdf2Ready; // verified native version, or null (then plain JavaScript)
+    if (native) return toBuffer(await native(key.bytes, toBytes(params.salt), params.iterations, length / 8, 'sha256'));
     const out = pbkdf2(sha256, key.bytes, toBytes(params.salt), { c: params.iterations, dkLen: length / 8 });
     return toBuffer(out);
   },

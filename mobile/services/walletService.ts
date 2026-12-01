@@ -4,7 +4,7 @@ import type { ClockTime, Portfolio, WalletStatus } from "../types";
 import type { EncryptedBlob } from "../../src/wallet-core/types";
 
 import { entropyToMnemonic, validateMnemonic, mnemonicToSeed } from "../../src/wallet-core/seed";
-import { deriveRecoveryEntropy, generateTimeSets, validateTimeSets } from "../../src/security/timeSets";
+import { deriveRecoveryEntropyAsync, generateTimeSets, validateTimeSets } from "../../src/security/timeSets";
 import type { TimeSet } from "../../src/security/timeSets";
 import { deriveEvmAccount } from "../../src/wallet-core/deriveEvm";
 import { encryptSeedPortable, decryptSeedPortable } from "../../src/wallet-core/encrypt";
@@ -201,7 +201,7 @@ export async function createWallet(
   await reportStage(onProgress, "1 of 7 · Creating your 24 Time Sets");
   const timeSets = generateTimeSets();
   await reportStage(onProgress, "2 of 7 · Combining them with your password");
-  const mnemonic = entropyToMnemonic(deriveRecoveryEntropy(timeSets, password));
+  const mnemonic = entropyToMnemonic(await deriveRecoveryEntropyAsync(timeSets, password));
   await reportStage(onProgress, "3 of 7 · Preparing device keys");
   const masterSecret = await getOrCreateMasterSecret();
   await reportStage(onProgress, "4 of 7 · Protecting your password");
@@ -242,7 +242,7 @@ export async function deriveWalletFromTimeSets(
 ): Promise<{ mnemonic: string; evmAddress: string }> {
   validateTimeSets(timeSets);
   await reportStage(onProgress, "Combining your Time Sets with your password");
-  const mnemonic = entropyToMnemonic(deriveRecoveryEntropy(timeSets, password));
+  const mnemonic = entropyToMnemonic(await deriveRecoveryEntropyAsync(timeSets, password));
   await reportStage(onProgress, "Creating your wallet address");
   const { address } = deriveEvmAccount(mnemonic, 0);
   return { mnemonic, evmAddress: address };

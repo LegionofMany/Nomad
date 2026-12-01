@@ -8,7 +8,9 @@ import { Platform } from 'react-native';
 import './shims/randomValues'; // first, before any @noble package is loaded
 import { Buffer } from 'buffer';
 import { installNativeWebCrypto } from './shims/webcrypto';
-import { enableTestnetFastKdf } from '../src/security/kdfPolicy';
+import { disableTestnetFastKdf, enableTestnetFastKdf, isTestnetFastKdf } from '../src/security/kdfPolicy';
+import { setNativePbkdf2 } from '../src/security/nativeKdf';
+import { nativePbkdf2Ready } from './shims/nativePbkdf2';
 import { enableTestnetOpenWindow } from '../src/security/windowPolicy';
 
 const g = globalThis as unknown as {
@@ -36,6 +38,16 @@ if (Platform.OS !== 'web') {
     enableTestnetFastKdf();
     console.warn('[Nomad] TESTNET FAST KDF is ON. Test builds only; never use with real funds.');
   }
+  // Native key stretching: used only after it reproduces the JavaScript answers (see nativeKdf.ts).
+  // When it is active the full iteration counts are quick, so the weak test mode is switched off.
+  nativePbkdf2Ready.then((native) => {
+    if (!native) return;
+    setNativePbkdf2(native);
+    if (isTestnetFastKdf()) {
+      disableTestnetFastKdf();
+      console.warn('[Nomad] Native key stretching verified: full iteration counts are in use.');
+    }
+  });
   // TESTNET-ONLY: skip the daily time-of-day window so testers are not locked out for 23 hours.
   // The password and the exact HH:MM:SS Time Key are still required. Off unless switched on.
   if (process.env.EXPO_PUBLIC_NOMAD_TESTNET_OPEN_WINDOW === '1') {

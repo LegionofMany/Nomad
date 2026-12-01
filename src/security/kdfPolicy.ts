@@ -16,6 +16,11 @@ export function enableTestnetFastKdf(): void {
   fastMode = true;
 }
 
+/** Turned off again when a verified native key-stretching implementation is available. */
+export function disableTestnetFastKdf(): void {
+  fastMode = false;
+}
+
 export function isTestnetFastKdf(): boolean {
   return fastMode;
 }
