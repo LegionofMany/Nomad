@@ -24,6 +24,7 @@ import {
 
 import { useAppState } from '../state/appState';
 import * as walletService from '../services/walletService';
+import { useSecretScreen } from '../services/secretScreen';
 import { validateMnemonic } from '../../src/wallet-core/seed';
 import { TIME_SET_COUNT, currentRecoveryProfile, formatTimeSet, parseTimeSets, validateTimeSets } from '../../src/security/timeSets';
 import type { TimeSet } from '../../src/security/timeSets';
@@ -56,6 +57,7 @@ function Primary({ label, onPress, disabled, busy }: { label: string; onPress: (
 }
 
 export default function OnboardingScreen() {
+  useSecretScreen();
   const { unlockWithClock, refresh } = useAppState();
   const now = useMemo(() => new Date(), []);
 

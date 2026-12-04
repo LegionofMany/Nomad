@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import Svg, { Circle, Defs, Line, LinearGradient, Stop } from 'react-native-svg';
 
 import { useNomadLostWallet } from '../nomad';
+import { useSecretScreen } from '../services/secretScreen';
 import type {
   NomadLostWalletPrerequisite,
   NomadLostWalletReason,
@@ -259,6 +260,7 @@ function EnrollmentGrid({
 }
 
 export default function RecoverLostWalletScreen() {
+  useSecretScreen();
   const navigation = useNavigation<any>();
   const { compact } = useNomadLayout();
   const { lostWallet, loading, error, refresh, enrollRecoverySequence, beginRecovery } = useNomadLostWallet();
