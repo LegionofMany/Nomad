@@ -8,7 +8,7 @@ import { mnemonicToSeed } from "./seed";
 // bip32 has no bundled types in this workspace; require at runtime and silence TS.
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
-const bip32 = require("bip32");
+import { bip32FromSeed } from "./hd";
 import { payments, networks as bitcoinNetworks } from "bitcoinjs-lib";
 
 export function deriveEvmAccount(mnemonic: Mnemonic, index = 0): { address: string; path: string } {
@@ -41,7 +41,7 @@ export function deriveBtcAccount(_mnemonic: Mnemonic, index = 0): { address: str
   const path = `m/44'/0'/0'/0/${index}`;
   // Convert mnemonic -> seed and derive HD node
   const seed = mnemonicToSeed(_mnemonic);
-  const root = bip32.fromSeed(Buffer.from(seed));
+  const root = bip32FromSeed(seed);
   const child = root.derivePath(path);
   if (!child.publicKey) {
     throw new Error("Failed to derive child public key");

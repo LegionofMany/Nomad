@@ -6,16 +6,11 @@
  *   Ethereum Sepolia: BIP44                m/44'/60'/0'/0/index
  */
 
-import { fromSeed } from "bip32";
 import { payments, networks } from "bitcoinjs-lib";
+import { bip32FromSeed } from "../wallet-core/hd";
+import type { Bip32Node } from "../wallet-core/hd";
+export type { Bip32Node };
 
-/** The parts of a bip32 node the engine uses (the package is declared without types in this repo). */
-export interface Bip32Node {
-  publicKey: Buffer;
-  privateKey?: Buffer;
-  derivePath(path: string): Bip32Node;
-  sign(hash: Buffer, lowR?: boolean): Buffer;
-}
 import { HDNodeWallet } from "ethers";
 
 export const BTC_TESTNET_RECEIVE_PATH = (index: number) => `m/84'/1'/0'/0/${index}`;
@@ -30,7 +25,7 @@ export interface BitcoinKey {
 }
 
 export function deriveBitcoinTestnetKey(seed: Uint8Array, index = 0, change = false): BitcoinKey {
-  const root = fromSeed(Buffer.from(seed), networks.testnet);
+  const root = bip32FromSeed(seed);
   const path = change ? BTC_TESTNET_CHANGE_PATH(index) : BTC_TESTNET_RECEIVE_PATH(index);
   const node = root.derivePath(path);
   const payment = payments.p2wpkh({ pubkey: node.publicKey, network: networks.testnet });
