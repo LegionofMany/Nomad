@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { readDeviceIntegrity, type DeviceIntegrityReport } from '../services/deviceIntegrity';
+import { shareDiagnostics } from '../services/diagnostics';
 
 import {
   BottomNav,
@@ -110,6 +111,12 @@ export default function DeviceIntegrityScreen() {
     void readDeviceIntegrity().then((report) => { if (!cancelled) setDevice(report); });
     return () => { cancelled = true; };
   }, []);
+  const [shareNote, setShareNote] = React.useState('');
+  const sendDiagnostics = async () => {
+    setShareNote('');
+    const ok = await shareDiagnostics();
+    if (!ok) setShareNote('Sharing is not available here.');
+  };
   const evidence = React.useMemo(() => runtimeEvidence(device), [device]);
   const availableCount = evidence.filter((item) => item.state === 'available').length;
 
@@ -161,6 +168,11 @@ export default function DeviceIntegrityScreen() {
           <Text style={styles.meaningText}>Nomad can use secure browser and phone-side protections now. It does not label hardware attestation, jailbreak detection, or a watch connection as verified without signed native evidence.</Text>
         </View>
       </Panel>
+
+      <Pressable accessibilityRole="button" accessibilityLabel="Share diagnostics with your developer" onPress={() => { void sendDiagnostics(); }} style={({ pressed }) => [styles.returnButton, pressed && styles.pressed]}>
+        <Text style={styles.returnText}>Share diagnostics with developer</Text>
+      </Pressable>
+      <Text style={styles.sectionSubtitle}>{shareNote || 'The report has no keys, passwords, Time Sets or wallet addresses. Read it before you send it.'}</Text>
 
       <Pressable accessibilityRole="button" onPress={() => navigation.navigate('SecurityCenter')} style={({ pressed }) => [styles.returnButton, pressed && styles.pressed]}>
         <Text style={styles.returnText}>Return to Security Center</Text>

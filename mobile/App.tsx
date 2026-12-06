@@ -20,8 +20,11 @@ import { engineAdapters } from './services/engineService';
 import { runIncomingLink } from './services/connectService';
 import { isAttestLink, isConnectLink } from '../src/connect';
 import { webWalletAllowed } from './services/walletService';
+import { installDiagnosticsErrorHook } from './services/diagnostics';
 import { NomadAdaptersProvider } from './nomad';
 import { desiredRouteForStatus, nomadOverlayRoutes, type RootStackParamList } from './nomad/routes/nomadRoutes';
+
+installDiagnosticsErrorHook();
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();

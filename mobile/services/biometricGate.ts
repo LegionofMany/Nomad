@@ -1,37 +1,21 @@
 import { Platform } from 'react-native';
+import { runDeviceOwnerGate, type GateResult, type LocalAuthLike } from '../../src/security/deviceOwnerGate';
 
-export type GateResult = { ok: true; method: 'biometric' | 'not_available' } | { ok: false; reason: 'cancelled' | 'failed' };
+export type { GateResult };
 
 /**
  * Asks the person to prove they are holding their own phone (fingerprint, face, or the phone's own
- * screen lock) before secret words are shown. This is a shoulder-surfing / borrowed-phone guard.
- * If the phone has no screen lock or biometrics set up, or this is the web preview, we let the
- * person through, because the wallet password was already required to get here.
+ * screen lock) before secret words are shown. The decision logic and its tests live in
+ * src/security/deviceOwnerGate.ts; this file only loads the phone's module.
  */
 export async function requireDeviceOwner(promptMessage = 'Confirm it is you to show your Time Sets'): Promise<GateResult> {
   if (Platform.OS === 'web') return { ok: true, method: 'not_available' };
-  let LocalAuthentication: typeof import('expo-local-authentication');
+  let auth: LocalAuthLike | null = null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    LocalAuthentication = require('expo-local-authentication');
+    auth = require('expo-local-authentication') as LocalAuthLike;
   } catch {
-    return { ok: true, method: 'not_available' };
+    auth = null;
   }
-  try {
-    const [hasHardware, enrolled] = await Promise.all([
-      LocalAuthentication.hasHardwareAsync(),
-      LocalAuthentication.isEnrolledAsync(),
-    ]);
-    if (!hasHardware || !enrolled) return { ok: true, method: 'not_available' };
-    const result = await LocalAuthentication.authenticateAsync({
-      promptMessage,
-      cancelLabel: 'Cancel',
-      disableDeviceFallback: false,
-    });
-    if (result.success) return { ok: true, method: 'biometric' };
-    const err = 'error' in result ? String(result.error) : '';
-    return { ok: false, reason: err.includes('cancel') ? 'cancelled' : 'failed' };
-  } catch {
-    return { ok: false, reason: 'failed' };
-  }
+  return runDeviceOwnerGate(auth, promptMessage);
 }

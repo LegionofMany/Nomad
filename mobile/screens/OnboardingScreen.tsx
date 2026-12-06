@@ -26,6 +26,7 @@ import { useAppState } from '../state/appState';
 import * as walletService from '../services/walletService';
 import { useSecretScreen } from '../services/secretScreen';
 import { requireDeviceOwner } from '../services/biometricGate';
+import { recordDiagnosticError, recordDiagnosticTiming } from '../../src/diagnostics/errorLog';
 import { validateMnemonic } from '../../src/wallet-core/seed';
 import { TIME_SET_COUNT, currentRecoveryProfile, formatTimeSet, parseTimeSets, validateTimeSets } from '../../src/security/timeSets';
 import type { TimeSet } from '../../src/security/timeSets';
@@ -107,7 +108,9 @@ export default function OnboardingScreen() {
     await new Promise((resolve) => setTimeout(resolve, 250)); // let the progress screen draw before the heavy work
     try {
       await work();
+      recordDiagnosticTiming(firstStage.startsWith('Rebuilding') ? 'walletRebuild' : 'walletCreate', (Date.now() - startedAt) / 1000);
     } catch (err) {
+      recordDiagnosticError('onboarding', err);
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setStep(onFail);
     } finally {
