@@ -48,12 +48,37 @@ step('no GitHub Actions workflows', () => {
   if (existsSync(resolve(root, '.github/workflows'))) throw new Error('.github/workflows exists. This project does not use GitHub Actions.');
 });
 
-step('dependency vulnerabilities (production, high+)', () => {
+step('dependency vulnerabilities (high/critical, minus reviewed list)', () => {
+  const accepted = JSON.parse(readFileSync(resolve(root, 'scripts/audit-accepted.json'), 'utf8'));
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const unreviewed = [];
+  let reviewed = 0;
   for (const dir of [root, mobile]) {
-    const r = spawnSync(npm, ['audit', '--omit=dev', '--audit-level=high'], { cwd: dir, encoding: 'utf8', shell: process.platform === 'win32' });
-    if (r.status !== 0) throw new Error(`npm audit reported high/critical issues in ${dir}:\n${r.stdout.slice(-1200)}`);
+    const r = spawnSync(npm, ['audit', '--omit=dev', '--json'], { cwd: dir, encoding: 'utf8', shell: process.platform === 'win32', maxBuffer: 64 * 1024 * 1024 });
+    let report;
+    try { report = JSON.parse(r.stdout); } catch { throw new Error('npm audit gave no readable result in ' + dir + '. Check your network and run it again.'); }
+    if (report.error) throw new Error('npm audit failed: ' + (report.error.summary || report.error.code));
+    for (const [name, v] of Object.entries(report.vulnerabilities ?? {})) {
+      if (v.severity !== 'high' && v.severity !== 'critical') continue;
+      if (accepted[name]) reviewed++;
+      else unreviewed.push(`${name} (${v.severity}) in ${dir === root ? 'engine' : 'mobile'}`);
+    }
   }
+  if (unreviewed.length) throw new Error('New high/critical advisories need review:\n' + unreviewed.join('\n'));
+  return `${reviewed} reviewed and accepted, see scripts/audit-accepted.json`;
+});
+
+step('Android/iOS release settings', () => {
+  const app = JSON.parse(readFileSync(resolve(mobile, 'app.json'), 'utf8')).expo;
+  const problems = [];
+  if (app.android?.allowBackup !== false) problems.push('android.allowBackup must be false (stops cloud/adb backup of wallet data).');
+  if (!Number.isInteger(app.android?.versionCode)) problems.push('android.versionCode is missing.');
+  if (!app.ios?.buildNumber) problems.push('ios.buildNumber is missing.');
+  const blocked = app.android?.blockedPermissions ?? [];
+  if (!blocked.includes('android.permission.SYSTEM_ALERT_WINDOW')) problems.push('SYSTEM_ALERT_WINDOW (screen overlay) should be blocked.');
+  const eas = JSON.parse(readFileSync(resolve(mobile, 'eas.json'), 'utf8'));
+  if (eas.build?.production?.autoIncrement !== true) problems.push('eas.json production profile should auto-increment the version.');
+  if (problems.length) throw new Error(problems.join('\n'));
 });
 
 const failed = results.filter((r) => !r.ok);

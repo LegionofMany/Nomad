@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { readDeviceIntegrity, type DeviceIntegrityReport } from '../services/deviceIntegrity';
 
 import {
   BottomNav,
@@ -12,7 +13,7 @@ import {
   useNomadLayout,
 } from '../ui/NomadShell';
 
-type EvidenceState = 'available' | 'provider_required';
+type EvidenceState = 'available' | 'provider_required' | 'warning';
 
 type EvidenceItem = {
   title: string;
@@ -20,7 +21,7 @@ type EvidenceItem = {
   state: EvidenceState;
 };
 
-function runtimeEvidence(): EvidenceItem[] {
+function runtimeEvidence(device: DeviceIntegrityReport | null): EvidenceItem[] {
   const runtime = globalThis as typeof globalThis & {
     isSecureContext?: boolean;
     location?: { protocol?: string };
@@ -52,11 +53,8 @@ function runtimeEvidence(): EvidenceItem[] {
       detail: 'Requires a signed Android or iOS attestation provider; the web preview does not claim this proof.',
       state: 'provider_required',
     },
-    {
-      title: 'Root or Jailbreak Detection',
-      detail: 'Requires a native mobile integrity provider and is reported separately from browser protection.',
-      state: 'provider_required',
-    },
+    rootEvidence(device),
+    emulatorEvidence(device),
     {
       title: 'Application Signature & Secure Enclave',
       detail: 'Requires native application-signature and hardware-keystore evidence.',
@@ -65,19 +63,40 @@ function runtimeEvidence(): EvidenceItem[] {
   ];
 }
 
+function rootEvidence(device: DeviceIntegrityReport | null): EvidenceItem {
+  if (device?.rooted === true) {
+    return { title: 'Root or Jailbreak Check', detail: 'Signs of root or jailbreak were found. A modified phone can let other apps read wallet data. Do not use this phone for real funds.', state: 'warning' };
+  }
+  if (device?.rooted === false) {
+    return { title: 'Root or Jailbreak Check', detail: 'No signs of root or jailbreak were found. This is a basic check and can be hidden by a determined attacker, so it is not proof.', state: 'available' };
+  }
+  return { title: 'Root or Jailbreak Check', detail: 'Could not run on this device (web preview, or the check is unavailable).', state: 'provider_required' };
+}
+
+function emulatorEvidence(device: DeviceIntegrityReport | null): EvidenceItem {
+  if (device?.physicalDevice === false) {
+    return { title: 'Real Phone Check', detail: 'This looks like an emulator or simulator, not a real phone. Do not use it for real funds.', state: 'warning' };
+  }
+  if (device?.physicalDevice === true) {
+    return { title: 'Real Phone Check', detail: 'This looks like a real phone.', state: 'available' };
+  }
+  return { title: 'Real Phone Check', detail: 'Could not tell on this device (web preview).', state: 'provider_required' };
+}
+
 function EvidenceRow({ item, compact, last }: { item: EvidenceItem; compact: boolean; last: boolean }) {
   const available = item.state === 'available';
-  const color = available ? C.green : C.yellow;
+  const warning = item.state === 'warning';
+  const color = available ? C.green : warning ? C.red : C.yellow;
   return (
     <View style={[styles.evidenceRow, compact && styles.evidenceRowCompact, !last && styles.evidenceBorder]}>
       <View style={[styles.evidenceIcon, compact && styles.evidenceIconCompact, { borderColor: `${color}66`, backgroundColor: `${color}10` }]}>
-        <Text style={[styles.evidenceSymbol, { color }]}>{available ? '✓' : 'i'}</Text>
+        <Text style={[styles.evidenceSymbol, { color }]}>{available ? '✓' : warning ? '!' : 'i'}</Text>
       </View>
       <View style={styles.evidenceCopy}>
         <Text style={[styles.evidenceTitle, compact && styles.evidenceTitleCompact]}>{item.title}</Text>
         <Text style={[styles.evidenceDetail, compact && styles.evidenceDetailCompact]}>{item.detail}</Text>
       </View>
-      <Text style={[styles.evidenceState, compact && styles.evidenceStateCompact, { color }]}>{available ? 'AVAILABLE' : 'NATIVE PROVIDER'}</Text>
+      <Text style={[styles.evidenceState, compact && styles.evidenceStateCompact, { color }]}>{available ? 'AVAILABLE' : warning ? 'WARNING' : 'NATIVE PROVIDER'}</Text>
     </View>
   );
 }
@@ -85,7 +104,13 @@ function EvidenceRow({ item, compact, last }: { item: EvidenceItem; compact: boo
 export default function DeviceIntegrityScreen() {
   const navigation = useNavigation<any>();
   const { compact } = useNomadLayout();
-  const evidence = React.useMemo(runtimeEvidence, []);
+  const [device, setDevice] = React.useState<DeviceIntegrityReport | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    void readDeviceIntegrity().then((report) => { if (!cancelled) setDevice(report); });
+    return () => { cancelled = true; };
+  }, []);
+  const evidence = React.useMemo(() => runtimeEvidence(device), [device]);
   const availableCount = evidence.filter((item) => item.state === 'available').length;
 
   return (
