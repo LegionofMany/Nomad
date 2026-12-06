@@ -25,6 +25,7 @@ import {
 import { useAppState } from '../state/appState';
 import * as walletService from '../services/walletService';
 import { useSecretScreen } from '../services/secretScreen';
+import { requireDeviceOwner } from '../services/biometricGate';
 import { validateMnemonic } from '../../src/wallet-core/seed';
 import { TIME_SET_COUNT, currentRecoveryProfile, formatTimeSet, parseTimeSets, validateTimeSets } from '../../src/security/timeSets';
 import type { TimeSet } from '../../src/security/timeSets';
@@ -76,6 +77,12 @@ export default function OnboardingScreen() {
   const [createdAddress, setCreatedAddress] = useState('');
   const [recovered, setRecovered] = useState<{ mnemonic: string; evmAddress: string } | null>(null);
   const [revealed, setRevealed] = useState(false);
+  const toggleReveal = async () => {
+    if (revealed) { setRevealed(false); return; }
+    const gate = await requireDeviceOwner();
+    if (gate.ok) { setError(''); setRevealed(true); }
+    else setError(gate.reason === 'cancelled' ? 'Your Time Sets stay hidden until you confirm it is you.' : 'Could not confirm it is you, so your Time Sets stay hidden. Try again.');
+  };
   const [quiz, setQuiz] = useState<number[]>([]);
   const [answers, setAnswers] = useState<string[]>(['', '', '']);
   const [error, setError] = useState('');
@@ -393,7 +400,8 @@ export default function OnboardingScreen() {
                 <View key={i} style={s.setCell}><Text style={s.wordNum}>{i + 1}</Text><Text style={s.word}>{revealed ? formatTimeSet(t) : '••:••:••'}</Text></View>
               ))}
             </View>
-            <Pressable onPress={() => setRevealed(!revealed)} style={s.secondary}><Text style={s.secondaryText}>{revealed ? 'Hide Time Sets' : 'Tap to reveal Time Sets'}</Text></Pressable>
+            <Pressable onPress={() => { void toggleReveal(); }} style={s.secondary}><Text style={s.secondaryText}>{revealed ? 'Hide Time Sets' : 'Tap to reveal Time Sets'}</Text></Pressable>
+            <ErrorBox error={error} />
             <Text style={s.help}>{'\n'}Also note your wallet address, so you can check it after a recovery: {shortAddress(createdAddress)}</Text>
             <Primary busy={busy} label="I have written them down" onPress={() => { setRevealed(false); setStep('confirm'); }} disabled={timeSets.length === 0} />
           </View>

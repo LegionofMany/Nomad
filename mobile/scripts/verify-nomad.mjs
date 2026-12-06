@@ -87,12 +87,14 @@ invariant(adapterContract.includes('walletKeysChanged: false'), 'Recovery author
 const eas = JSON.parse(read('eas.json'));
 for (const [name, profile] of Object.entries(eas.build ?? {})) {
   const env = profile.env ?? {};
+  invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF=1. Native key derivation makes it unnecessary.`);
   if (name !== 'preview' && name !== 'development') {
     invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF=1.`);
     invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_OPEN_WINDOW !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_OPEN_WINDOW=1.`);
     invariant(env.EXPO_PUBLIC_NOMAD_ALLOW_WEB_WALLET !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_ALLOW_WEB_WALLET=1.`);
   }
 }
+invariant(read('screens/OnboardingScreen.tsx').includes('requireDeviceOwner()'), 'Time Sets must be revealed only after the device-owner check.');
 const walletSvc = read('services/walletService.ts');
 invariant(walletSvc.includes('assertWalletCreationAllowed();'), 'Wallet creation must be gated on web.');
 
