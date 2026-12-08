@@ -2,6 +2,7 @@ import { Platform, Share } from 'react-native';
 import { buildDiagnosticsReport } from '../../src/diagnostics/report';
 import { getRecentErrors, getTimings, recordDiagnosticError } from '../../src/diagnostics/errorLog';
 import { getNativePbkdf2 } from '../../src/security/nativeKdf';
+import { describeBitcoinTestNetwork } from '../../src/engine/bitcoinNetwork';
 import { readDeviceIntegrity } from './deviceIntegrity';
 
 function appVersion(): string {
@@ -22,6 +23,7 @@ export async function collectDiagnosticsText(): Promise<string> {
     osVersion: Platform.Version,
     device,
     nativeKdfActive: getNativePbkdf2() !== null,
+    bitcoinNetwork: describeBitcoinTestNetwork(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL),
     testnetOpenWindow: process.env.EXPO_PUBLIC_NOMAD_TESTNET_OPEN_WINDOW === '1',
     connectedApps: [
       { name: 'Zonycs', url: process.env.EXPO_PUBLIC_ZONYCS_URL },

@@ -87,6 +87,7 @@ invariant(adapterContract.includes('walletKeysChanged: false'), 'Recovery author
 const eas = JSON.parse(read('eas.json'));
 for (const [name, profile] of Object.entries(eas.build ?? {})) {
   const env = profile.env ?? {};
+  if (env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL) invariant(/^https:\/\//.test(env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL), `EAS profile "${name}" must use an https Bitcoin API address.`);
   invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF=1. Native key derivation makes it unnecessary.`);
   if (name !== 'preview' && name !== 'development') {
     invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF=1.`);

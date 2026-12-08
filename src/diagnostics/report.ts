@@ -13,6 +13,8 @@ export type DiagnosticsInput = {
   osVersion?: string | number | null;
   device: DeviceIntegrityReport | null;
   nativeKdfActive: boolean;
+  /** Which Bitcoin test network the build reads (testnet4, testnet3, signet or unknown). */
+  bitcoinNetwork: string;
   testnetOpenWindow: boolean;
   connectedApps: Array<{ name: string; url?: string }>;
   timings: Record<string, number>;
@@ -34,6 +36,7 @@ export function buildDiagnosticsReport(input: DiagnosticsInput): string {
   lines.push(`- Version: ${scrubSecrets(input.appVersion ?? 'unknown')}`);
   lines.push(`- Platform: ${scrubSecrets(input.platform)} ${scrubSecrets(String(input.osVersion ?? ''))}`.trimEnd());
   lines.push('- Network: testnet only (real funds disabled)');
+  lines.push(`- Bitcoin test network read: ${scrubSecrets(input.bitcoinNetwork)}`);
   lines.push(`- Test window open: ${yesNo(input.testnetOpenWindow)}`);
   lines.push('');
   lines.push('Security');

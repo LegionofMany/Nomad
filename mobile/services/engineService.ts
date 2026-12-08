@@ -42,7 +42,7 @@ function buildEngine(): NomadWalletEngine {
         return state.freezeStatus === "full" ? "Emergency Freeze is on. Nothing can be sent or paid until you release the freeze." : null;
       },
     },
-    bitcoin: createEsploraProvider(),
+    bitcoin: createEsploraProvider(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL || undefined),
     evm: sepoliaRpc ? createSepoliaProvider(sepoliaRpc) : undefined,
   });
 }

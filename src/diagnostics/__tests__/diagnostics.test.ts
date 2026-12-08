@@ -70,6 +70,7 @@ describe('buildDiagnosticsReport', () => {
     osVersion: 14,
     device: { physicalDevice: true, rooted: false },
     nativeKdfActive: true,
+    bitcoinNetwork: 'testnet4',
     testnetOpenWindow: true,
     connectedApps: [
       { name: 'Zonycs', url: 'https://www.zonycs.com' },
@@ -85,6 +86,7 @@ describe('buildDiagnosticsReport', () => {
     expect(report).toContain('Version: 1.0.0');
     expect(report).toContain('Platform: android 14');
     expect(report).toContain('Native key derivation active: yes');
+    expect(report).toContain('Bitcoin test network read: testnet4');
     expect(report).toContain('Real phone: yes');
     expect(report).toContain('Root/jailbreak signs found: no');
     expect(report).toContain('Zonycs: https://www.zonycs.com');

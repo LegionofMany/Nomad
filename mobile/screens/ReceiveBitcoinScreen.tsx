@@ -13,6 +13,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useNomadSecurity, useNomadWallet } from '../nomad';
 import { BottomNav, C, NomadBrandMark, NomadPage, Panel, useNomadLayout } from '../ui/NomadShell';
 import { NomadQRCode } from '../ui/NomadQRCode';
+import { bitcoinTestNetworkLabel, describeBitcoinTestNetwork } from '../../src/engine/bitcoinNetwork';
 
 const PREVIEW_BTC_ADDRESS = 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh';
 
@@ -299,7 +300,7 @@ export default function ReceiveBitcoinScreen() {
           <View style={[styles.infoIcon, compact && styles.infoIconCompact]}><ReceiveIcon kind="info" size={compact ? 24 : 31} /></View>
           <View style={[styles.importantCopy, compact && styles.importantCopyCompact]}>
             <Text style={[styles.importantTitle, compact && styles.importantTitleCompact]}>Important</Text>
-            <Text style={[styles.importantText, compact && styles.importantTextCompact]}>{networkName === 'Bitcoin Testnet' ? 'TEST NETWORK: only send Bitcoin testnet coins to this address. Real bitcoin sent here would be lost.' : 'Only send BTC to this address. Sending other assets may result in permanent loss.'}</Text>
+            <Text style={[styles.importantText, compact && styles.importantTextCompact]}>{networkName === 'Bitcoin Testnet' ? `TEST NETWORK: this wallet reads Bitcoin ${bitcoinTestNetworkLabel(describeBitcoinTestNetwork(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL))}. Only send ${bitcoinTestNetworkLabel(describeBitcoinTestNetwork(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL))} coins here. A faucet for another test network may say "sent", but the coins will not appear. Real bitcoin sent here would be lost.` : 'Only send BTC to this address. Sending other assets may result in permanent loss.'}</Text>
           </View>
         </View>
       </Panel>
