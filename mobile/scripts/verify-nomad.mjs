@@ -98,6 +98,9 @@ for (const [name, profile] of Object.entries(eas.build ?? {})) {
 }
 invariant(eas.build?.closedtest?.env === undefined || eas.build.closedtest.env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', 'closedtest must not use the fast key setting.');
 invariant(read('screens/OnboardingScreen.tsx').includes('requireDeviceOwner()'), 'Time Sets must be revealed only after the device-owner check.');
+// A clean cloud build has no parent node_modules, so Metro must be able to find packages that npm
+// nested inside other packages. Turning hierarchical lookup off broke the Android build once.
+invariant(!/disableHierarchicalLookup\s*=\s*true/.test(read('metro.config.js')), 'metro.config.js must not disable hierarchical lookup (clean cloud builds cannot find nested packages).');
 const walletSvc = read('services/walletService.ts');
 invariant(walletSvc.includes('assertWalletCreationAllowed();'), 'Wallet creation must be gated on web.');
 

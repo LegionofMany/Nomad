@@ -15,8 +15,10 @@ config.resolver.nodeModulesPaths = [
   path.resolve(workspaceRoot, 'node_modules'),
 ];
 
-// Prevent Metro from crawling up and picking up unexpected dependency copies.
-config.resolver.disableHierarchicalLookup = true;
+// Keep Metro's normal lookup: npm nests a package inside another's node_modules when versions
+// conflict (for example bs58check under bitcoinjs-lib). Turning this off made those packages
+// unfindable on a clean cloud build, where there is no parent node_modules to fall back on.
+config.resolver.disableHierarchicalLookup = false;
 
 // On Android/iOS, Node-only hashing helpers are replaced by small @noble/hashes shims.
 // (Hermes has no Node `stream` module.) Web keeps its default behaviour.
