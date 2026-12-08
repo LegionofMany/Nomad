@@ -23,6 +23,14 @@
         "buildType": "app-bundle"
       },
       "autoIncrement": true
+    },
+    "closedtest": {
+      "extends": "preview",
+      "distribution": "store",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      }
     }
   }
 }

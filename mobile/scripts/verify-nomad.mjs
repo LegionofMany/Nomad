@@ -89,12 +89,14 @@ for (const [name, profile] of Object.entries(eas.build ?? {})) {
   const env = profile.env ?? {};
   if (env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL) invariant(/^https:\/\//.test(env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL), `EAS profile "${name}" must use an https Bitcoin API address.`);
   invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF=1. Native key derivation makes it unnecessary.`);
-  if (name !== 'preview' && name !== 'development') {
+  // 'closedtest' is the Play Store closed-testing build: testnet only, so it may carry the test window flag.
+  if (name !== 'preview' && name !== 'development' && name !== 'closedtest') {
     invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF=1.`);
     invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_OPEN_WINDOW !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_OPEN_WINDOW=1.`);
     invariant(env.EXPO_PUBLIC_NOMAD_ALLOW_WEB_WALLET !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_ALLOW_WEB_WALLET=1.`);
   }
 }
+invariant(eas.build?.closedtest?.env === undefined || eas.build.closedtest.env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', 'closedtest must not use the fast key setting.');
 invariant(read('screens/OnboardingScreen.tsx').includes('requireDeviceOwner()'), 'Time Sets must be revealed only after the device-owner check.');
 const walletSvc = read('services/walletService.ts');
 invariant(walletSvc.includes('assertWalletCreationAllowed();'), 'Wallet creation must be gated on web.');
