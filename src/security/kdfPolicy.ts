@@ -34,3 +34,12 @@ export function kdfIterations(normal: number): number {
 export function kdfMinAccepted(normal: number): number {
   return fastMode ? TESTNET_FAST_KDF_MINIMUM : normal;
 }
+
+/**
+ * True when a stored credential was made with a weaker setting than this build accepts, which
+ * means it is an older test wallet. Such a wallet is not "wrongly unlocked": it cannot be opened
+ * here at all, so it must not count as a failed password attempt.
+ */
+export function isLegacyWeakCredential(iterations: unknown, normal = 100_000): boolean {
+  return typeof iterations === "number" && Number.isInteger(iterations) && iterations < kdfMinAccepted(normal);
+}

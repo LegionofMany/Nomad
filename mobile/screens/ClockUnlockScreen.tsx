@@ -84,6 +84,8 @@ export default function ClockUnlockScreen() {
         setMessage('The wallet password is incorrect.');
       } else if (result.reason === 'password_not_configured') {
         setMessage('This legacy preview wallet has no password credential. Reset it and create a password-protected wallet.');
+      } else if (result.reason === 'legacy_test_wallet') {
+        setMessage('This wallet was made by an older test version of Nomad, so this version cannot open it. Your Time Sets and password cannot rebuild it either. Reset the wallet and create a new one. This does not count as a wrong attempt.');
       } else if (result.reason === 'no_wallet') {
         setMessage('Create or recover a wallet before using Time Clock access.');
       } else {

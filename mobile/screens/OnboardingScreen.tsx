@@ -349,7 +349,7 @@ export default function OnboardingScreen() {
               Your Time Sets and password rebuilt a wallet with this address. Compare it with the address you saw when you created the wallet (it starts with {shortAddress(recovered.evmAddress).slice(0, 6)} and ends with {recovered.evmAddress.slice(-4)}).
             </Text>
             <View style={s.addressBox}><Text selectable style={s.addressText}>{recovered.evmAddress}</Text></View>
-            <Text style={s.help}>If it is not the address you expect, a Time Set or the password was not exactly right. Go back and check them. Nothing has been saved yet.</Text>
+            <Text style={s.help}>If it is not the address you expect, a Time Set or the password was not exactly right. Go back and check them. Nothing has been saved yet. If this wallet was made by an older test version of Nomad, a different address is expected and the old wallet cannot be rebuilt: create a new wallet instead.</Text>
             <Primary busy={busy} label="Yes, this is my wallet" onPress={() => { setError(''); setStep('timekey'); }} />
             <Pressable onPress={back} style={[s.secondary, { marginTop: 12 }]}><Text style={s.secondaryText}>No, go back</Text></Pressable>
           </View>

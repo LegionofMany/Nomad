@@ -6,6 +6,7 @@ import type { EncryptedBlob } from "../../src/wallet-core/types";
 import { entropyToMnemonic, validateMnemonic, mnemonicToSeed } from "../../src/wallet-core/seed";
 import { deriveRecoveryEntropyAsync, generateTimeSets, validateTimeSets } from "../../src/security/timeSets";
 import type { TimeSet } from "../../src/security/timeSets";
+import { isLegacyWeakCredential } from "../../src/security/kdfPolicy";
 import { deriveEvmAccount } from "../../src/wallet-core/deriveEvm";
 import { encryptSeedPortable, decryptSeedPortable } from "../../src/wallet-core/encrypt";
 
@@ -48,7 +49,7 @@ type TravelState = {
 
 export type UnlockWithClockResult =
   | { ok: true }
-  | { ok: false; reason: "no_wallet" | "locked_out" | "bad_time" | "bad_password" | "password_not_configured" | "decrypt_failed"; remainingLockSeconds?: number; permanentlyLocked?: boolean };
+  | { ok: false; reason: "no_wallet" | "locked_out" | "bad_time" | "bad_password" | "password_not_configured" | "decrypt_failed" | "legacy_test_wallet"; remainingLockSeconds?: number; permanentlyLocked?: boolean };
 
 function bytesToHex(bytes: Uint8Array): string {
   let out = "";
@@ -110,6 +111,12 @@ async function getPasswordAccessKey(password: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** True when this wallet was made by an older test build with weaker key stretching. This build cannot open it. */
+export async function isLegacyTestWallet(): Promise<boolean> {
+  const credential = await getPasswordCredential();
+  return !!credential && isLegacyWeakCredential(credential.iterations);
 }
 
 export async function hasWalletPassword(): Promise<boolean> {
@@ -325,6 +332,9 @@ export async function lockWallet(): Promise<void> {
 export async function unlockWithClock(inputTime: ClockTime, password: string): Promise<UnlockWithClockResult> {
   const meta = await getWalletMeta();
   if (!meta) return { ok: false, reason: "no_wallet" };
+
+  // An older test wallet can never be opened here. Say so clearly and do not count it as a failed attempt.
+  if (await isLegacyTestWallet()) return { ok: false, reason: "legacy_test_wallet" };
 
   const normalizedInput = normalizeClockTime(inputTime);
   const lockout = await loadLockout();

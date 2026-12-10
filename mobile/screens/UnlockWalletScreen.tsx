@@ -307,6 +307,9 @@ export default function UnlockWalletScreen() {
         case 'password_not_configured':
           setFeedback('This legacy preview wallet has no password credential. Reset it and create a password-protected wallet.');
           break;
+        case 'legacy_test_wallet':
+          setFeedback('This wallet was made by an older test version of Nomad, so this version cannot open it. Your Time Sets and password cannot rebuild it either. Reset the wallet and create a new one. This does not count as a wrong attempt.');
+          break;
         case 'decrypt_failed':
           setFeedback(`Wallet verification failed. ${attempt.state.attemptsRemaining} attempt${attempt.state.attemptsRemaining === 1 ? '' : 's'} remain before recovery is required.`);
           break;
