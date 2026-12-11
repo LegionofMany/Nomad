@@ -15,7 +15,8 @@
         "EXPO_PUBLIC_ZONYCS_URL": "https://www.zonycs.com",
         "EXPO_PUBLIC_REQRIUM_URL": "https://www.reqrium.com",
         "EXPO_PUBLIC_REQRIUM_ISSUER_ADDRESS": "0xfe3EA08242a8a58e73D4C0aB60474f9E4745a61C",
-        "EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL": "https://mempool.space/testnet4/api"
+        "EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL": "https://mempool.space/testnet4/api",
+        "EXPO_PUBLIC_NOMAD_UPDATE_URL": "https://nomad-eight-eta.vercel.app/app-version.json"
       }
     },
     "production": {

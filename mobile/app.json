@@ -41,6 +41,7 @@
     "plugins": [
       "expo-asset",
       "expo-secure-store",
+      ["expo-local-authentication", { "faceIDPermission": "Nomad uses Face ID to confirm it is you before showing your Time Sets." }],
       "react-native-quick-crypto"
     ],
     "extra": {

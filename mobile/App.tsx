@@ -16,6 +16,8 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { AppStateProvider, useAppState } from './state/appState';
 import { TransactionApprovalHost } from './components/TransactionApprovalHost';
 import { ConnectApprovalHost } from './components/ConnectApprovalHost';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { UpdateNotice } from './components/UpdateNotice';
 import { engineAdapters } from './services/engineService';
 import { runIncomingLink } from './services/connectService';
 import { isAttestLink, isConnectLink } from '../src/connect';
@@ -165,7 +167,10 @@ export default function App() {
           <NavigationContainer ref={navigationRef} linking={isWebPreview ? webLinking : undefined}>
             <SafeAreaView style={{ flex: 1, backgroundColor: '#01060d' }}>
               <NavigationGate />
-              <AppNavigator />
+              <UpdateNotice />
+              <ErrorBoundary>
+                <AppNavigator />
+              </ErrorBoundary>
               <ConnectLinkListener />
               <TransactionApprovalHost />
               <ConnectApprovalHost />
