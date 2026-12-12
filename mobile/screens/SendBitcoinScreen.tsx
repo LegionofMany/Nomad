@@ -1,10 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { useNomadSecurity, useNomadWallet } from '../nomad';
 import { BottomNav, C, NomadPage, Panel, useNomadLayout } from '../ui/NomadShell';
+import { isOwnAddress, shortenAddress } from '../../src/engine/sendSafety';
+import { loadRecentRecipients, rememberRecipient } from '../services/recipientStore';
 
 type DraftStatus = 'idle' | 'creating' | 'created' | 'sending' | 'sent' | 'failed';
 type FeeChoice = 'Economy' | 'Standard' | 'Priority';
@@ -25,7 +27,7 @@ const feeOptions: Record<FeeChoice, { fee: number; speed: string; rate: string; 
   Priority: { fee: 0.000062, speed: 'Fast', rate: '~7 sat/vB', caption: 'Priority network handling' },
 };
 
-const savedAddresses: SavedAddress[] = [];
+const OWN_ADDRESS_MESSAGE = 'That is your own wallet address. Sending to yourself would only cost a network fee. Enter a different recipient.';
 
 function BackArrow({ size = 28 }: { size?: number }) {
   return <Svg accessibilityLabel="Back" width={size} height={size} viewBox="0 0 32 32" fill="none"><Path d="M27 16H5m0 0 9-9m-9 9 9 9" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></Svg>;
@@ -102,7 +104,23 @@ function BtcBadge({ size = 48 }: { size?: number }) {
 export default function SendBitcoinScreen() {
   const navigation = useNavigation<any>();
   const { compact } = useNomadLayout();
-  const { assets, createTransaction, canSend, sendTransaction, error: walletError } = useNomadWallet();
+  const { assets, createTransaction, canSend, sendTransaction, getReceiveAddress, error: walletError } = useNomadWallet();
+  const [ownAddress, setOwnAddress] = useState('');
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getReceiveAddress('BTC').then((a) => { if (!cancelled) setOwnAddress(a); }).catch(() => undefined);
+    loadRecentRecipients().then((list) => {
+      if (cancelled) return;
+      setSavedAddresses(list.map((r) => ({
+        label: shortenAddress(r.address),
+        value: r.address,
+        note: `Last used ${new Date(r.lastUsed).toLocaleDateString()}`,
+      })));
+    });
+    return () => { cancelled = true; };
+  }, [getReceiveAddress]);
   const { security } = useNomadSecurity();
 
   const [recipient, setRecipient] = useState('');
@@ -132,8 +150,9 @@ export default function SendBitcoinScreen() {
   const feeUsd = fee * btcPrice;
   const totalUsd = total * btcPrice;
   const validRecipient = isBitcoinAddress(recipient, network);
+  const sendingToSelf = isOwnAddress(recipient, [ownAddress]);
   const validAmount = Number.isFinite(numericAmount) && numericAmount > 0 && total <= availableBtc;
-  const canReview = validRecipient && validAmount && security.status !== 'frozen';
+  const canReview = validRecipient && !sendingToSelf && validAmount && security.status !== 'frozen';
 
   const formatted = useMemo(() => ({
     amount: Number.isFinite(numericAmount) ? numericAmount.toFixed(6) : '0.000000',
@@ -177,6 +196,11 @@ export default function SendBitcoinScreen() {
     if (!validRecipient) {
       setDraftStatus('failed');
       setFeedback(`Enter a valid ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} Bitcoin address or Reqrium identity.`);
+      return;
+    }
+    if (sendingToSelf) {
+      setDraftStatus('failed');
+      setFeedback(OWN_ADDRESS_MESSAGE);
       return;
     }
     if (!validAmount) {
@@ -247,6 +271,11 @@ export default function SendBitcoinScreen() {
       if (result.status === 'broadcasted') {
         setDraftStatus('sent');
         setFeedback(`Sent on the test network. Transaction ID: ${result.txHash}`);
+        void rememberRecipient(recipient.trim()).then((list) => setSavedAddresses(list.map((r) => ({
+          label: shortenAddress(r.address),
+          value: r.address,
+          note: `Last used ${new Date(r.lastUsed).toLocaleDateString()}`,
+        }))));
         return;
       }
       setDraftStatus('failed');
@@ -314,8 +343,8 @@ export default function SendBitcoinScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Open my addresses" onPress={() => setSavedAddressOpen((value) => !value)} style={[styles.savedAddressHeader, compact && styles.savedAddressHeaderCompact]}>
           <View style={[styles.savedIcon, compact && styles.savedIconCompact]}><AddressBook size={compact ? 19 : 25} /></View>
           <View style={[styles.savedCopy, compact && styles.savedCopyCompact]}>
-            <Text style={[styles.savedTitle, compact && styles.savedTitleCompact]}>My Addresses</Text>
-            <Text style={[styles.savedSub, compact && styles.savedSubCompact]}>Choose from saved addresses</Text>
+            <Text style={[styles.savedTitle, compact && styles.savedTitleCompact]}>Recent recipients</Text>
+            <Text style={[styles.savedSub, compact && styles.savedSubCompact]}>Choose an address you paid before</Text>
           </View>
           <Text style={[styles.chevron, compact && styles.chevronCompact]}>{savedAddressOpen ? '⌃' : '›'}</Text>
         </Pressable>
@@ -331,13 +360,17 @@ export default function SendBitcoinScreen() {
                   <Text style={styles.savedNote}>{address.note}</Text>
                 </View>
               </Pressable>
-            )) : <Text style={[styles.emptySaved, compact && styles.emptySavedCompact]}>No saved addresses are connected yet.</Text>}
+            )) : <Text style={[styles.emptySaved, compact && styles.emptySavedCompact]}>No recent recipients yet. Addresses you send to will be listed here.</Text>}
           </View>
         ) : null}
 
         {recipient ? (
-          <Text style={[styles.validationText, { color: validRecipient ? C.green : C.red }]}>
-            {validRecipient ? 'Recipient format accepted for review.' : `This does not match the selected ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} format.`}
+          <Text style={[styles.validationText, { color: validRecipient && !sendingToSelf ? C.green : C.red }]}>
+            {sendingToSelf
+              ? OWN_ADDRESS_MESSAGE
+              : validRecipient
+                ? 'Recipient format accepted for review.'
+                : `This does not match the selected ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} format.`}
           </Text>
         ) : null}
       </Panel>
@@ -405,7 +438,8 @@ export default function SendBitcoinScreen() {
 
         {networkOpen ? (
           <View style={styles.menuPanel}>
-            {(['Bitcoin Mainnet', 'Bitcoin Testnet'] as NetworkChoice[]).map((option) => (
+            {/* A phone build with a real wallet engine is testnet-only, so Mainnet is not offered there. */}
+            {((canSend ? ['Bitcoin Testnet'] : ['Bitcoin Mainnet', 'Bitcoin Testnet']) as NetworkChoice[]).map((option) => (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Use ${option}`}

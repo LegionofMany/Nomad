@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { useNomadSettings } from '../nomad';
+import { NetworkInfo } from '../components/NetworkInfo';
 import type {
   NomadEditableSettingsRow,
   NomadEditableSettingsShortcut,
@@ -452,6 +453,7 @@ export default function SettingsScreen() {
           <Text style={[styles.editorTitle, compact && styles.editorTitleCompact]}>DEFAULT NETWORK</Text>
           <ChoiceGroup title="Preferred network" choices={networkChoices} selected={settings.defaultNetwork} onSelect={(value) => void save({ defaultNetwork: value }, value + ' saved as the preferred network.')} />
           <Text style={styles.editorNote}>This is a preference. Each transaction still validates its actual asset network before review.</Text>
+          <NetworkInfo />
         </Panel>
       );
     }
