@@ -7,6 +7,7 @@ import type {
   NomadOverlayAdapters,
   NomadSignedTransaction,
   NomadTransactionDraft,
+  NomadTransactionHistoryItem,
 } from '../adapters/walletAdapter';
 
 export type NomadWalletState = {
@@ -15,6 +16,13 @@ export type NomadWalletState = {
   loading: boolean;
   error: string | null;
   refresh(): Promise<void>;
+  /** Past transactions, newest first. Empty until loaded or when the build has no history source. */
+  history: NomadTransactionHistoryItem[];
+  historyLoading: boolean;
+  historyError: string | null;
+  /** True once a history request has finished at least once (so "no activity" is a real answer). */
+  historyLoaded: boolean;
+  refreshHistory(): Promise<void>;
   getReceiveAddress(assetSymbol: string): Promise<string>;
   createTransaction(draft: NomadTransactionDraft): Promise<NomadSignedTransaction>;
   /** True only when the connected wallet engine can really sign and broadcast. */
@@ -55,9 +63,33 @@ export function useNomadWallet(adapterOverride?: NomadOverlayAdapters): NomadWal
     }
   }, [wallet]);
 
+  const [history, setHistory] = useState<NomadTransactionHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+
+  const refreshHistory = useCallback(async () => {
+    if (!wallet?.getTransactionHistory) {
+      setHistoryLoaded(true);
+      return;
+    }
+    try {
+      setHistoryLoading(true);
+      setHistoryError(null);
+      setHistory(await wallet.getTransactionHistory());
+      setHistoryLoaded(true);
+    } catch (err) {
+      // Keep any list we already have; show why the refresh failed.
+      setHistoryError(err instanceof Error ? err.message : 'Unable to load transaction history.');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [wallet]);
+
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+    void refreshHistory();
+  }, [refresh, refreshHistory]);
 
   const getReceiveAddress = useCallback(
     async (assetSymbol: string) => {
@@ -92,7 +124,15 @@ export function useNomadWallet(adapterOverride?: NomadOverlayAdapters): NomadWal
   );
 
   return useMemo(
-    () => ({ totalBalance, assets, loading, error, refresh, getReceiveAddress, createTransaction, canSend, sendTransaction }),
-    [totalBalance, assets, loading, error, refresh, getReceiveAddress, createTransaction, canSend, sendTransaction],
+    () => ({
+      totalBalance, assets, loading, error, refresh,
+      history, historyLoading, historyError, historyLoaded, refreshHistory,
+      getReceiveAddress, createTransaction, canSend, sendTransaction,
+    }),
+    [
+      totalBalance, assets, loading, error, refresh,
+      history, historyLoading, historyError, historyLoaded, refreshHistory,
+      getReceiveAddress, createTransaction, canSend, sendTransaction,
+    ],
   );
 }

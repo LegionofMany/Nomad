@@ -46,14 +46,15 @@ describe('Esplora (Bitcoin testnet) provider, fake network', () => {
 
   test('history classifies sent and received transactions', async () => {
     const txs = [
-      { txid: 's1', vin: [{ prevout: { scriptpubkey_address: ME, value: 100000 } }], vout: [{ scriptpubkey_address: THEM, value: 30000 }, { scriptpubkey_address: ME, value: 69000 }], status: { confirmed: true, block_time: 1700000000 } },
-      { txid: 'r1', vin: [{ prevout: { scriptpubkey_address: THEM, value: 50000 } }], vout: [{ scriptpubkey_address: ME, value: 40000 }], status: { confirmed: false } },
+      { txid: 'a'.repeat(64), vin: [{ prevout: { scriptpubkey_address: ME, value: 100000 } }], vout: [{ scriptpubkey_address: THEM, value: 30000 }, { scriptpubkey_address: ME, value: 69000 }], status: { confirmed: true, block_time: 1700000000 } },
+      { txid: 'b'.repeat(64), vin: [{ prevout: { scriptpubkey_address: THEM, value: 50000 } }], vout: [{ scriptpubkey_address: ME, value: 40000 }], status: { confirmed: false } },
     ];
     const p = createEsploraProvider('https://x.test/api', fakeNet({ [`/address/${ME}/txs`]: { body: JSON.stringify(txs) } }));
     const h = await p.getHistory!([ME]);
-    const sent = h.find((x) => x.id === 's1')!;
-    const recv = h.find((x) => x.id === 'r1')!;
-    expect(sent).toMatchObject({ direction: 'sent', amount: '0.00031000', status: 'confirmed', counterparty: THEM });
+    const sent = h.find((x) => x.id === 'a'.repeat(64))!;
+    const recv = h.find((x) => x.id === 'b'.repeat(64))!;
+    // The amount is what the other side received (0.0003). The 0.00001 fee is shown separately.
+    expect(sent).toMatchObject({ direction: 'sent', amount: '0.00030000', feeAmount: '0.00001000', status: 'confirmed', counterparty: THEM });
     expect(recv).toMatchObject({ direction: 'received', amount: '0.00040000', status: 'pending' });
   });
 });

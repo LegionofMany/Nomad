@@ -35,6 +35,7 @@ import type { EvmTransferPlan } from "./evm";
 import { NomadEngineError, invalid, locked, noProvider, toFailure } from "./errors";
 import { assertBitcoinTestnetAddress, assertEvmAddress, parseBtcAmountToSats, parseEthAmountToWei } from "./validate";
 import { BITCOIN_TESTNET_ID, EVM_SEPOLIA_ID } from "./types";
+import { sortHistory } from "./esploraHistory";
 import { buildPocket, checkSpend, describePocket, recordSpend } from "./pocket";
 import type { PocketDefinition, PocketStatus } from "./pocket";
 import type { EngineChainId, EngineConfig, TransactionReview } from "./types";
@@ -331,15 +332,18 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     const a = await this.loadAddresses();
     const items: NomadTransactionHistoryItem[] = [];
 
+    // Asking for every account must not fail just because one network has no history source
+    // (Sepolia history needs an indexer). Asking for one account explicitly still reports the problem.
+    const explicit = !!accountId;
     if (wantBtc) {
-      if (!this.cfg.bitcoin?.getHistory) throw noProvider("Bitcoin transaction history");
-      items.push(...(await this.cfg.bitcoin.getHistory([a.btcReceive, a.btcChange])));
+      if (this.cfg.bitcoin?.getHistory) items.push(...(await this.cfg.bitcoin.getHistory([a.btcReceive, a.btcChange])));
+      else if (explicit) throw noProvider("Bitcoin transaction history");
     }
     if (wantEvm) {
-      if (!this.cfg.evm?.getHistory) throw noProvider("Ethereum transaction history");
-      items.push(...(await this.cfg.evm.getHistory(a.evm)));
+      if (this.cfg.evm?.getHistory) items.push(...(await this.cfg.evm.getHistory(a.evm)));
+      else if (explicit) throw noProvider("Ethereum transaction history");
     }
-    return items.sort((x, y) => (x.timestamp < y.timestamp ? 1 : -1));
+    return sortHistory(items);
   }
 
   /** Honest stub: recovery needs the recovery backend, which does not exist yet. */

@@ -106,6 +106,8 @@ export type NomadTransactionHistoryItem = {
   txHash?: string;
   chainId?: string;
   timestamp: string;
+  /** Network fee paid, when the wallet sent it and the fee is known. */
+  feeAmount?: string;
 };
 
 export type NomadSignedTransaction = {

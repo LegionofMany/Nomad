@@ -10,6 +10,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useAppState } from '../state/appState';
 import { useNomadWallet } from '../nomad/hooks/useNomadWallet';
 import { AppTabBar } from '../components/AppTabBar';
+import { ActivityList } from '../components/ActivityList';
 import { C, NomadGlyph } from '../ui/NomadShell';
 
 type Tab = 'assets' | 'activity';
@@ -19,7 +20,16 @@ const shortAddress = (a: string) => (a.length > 18 ? `${a.slice(0, 10)}…${a.sl
 export default function WalletHomeScreen() {
   const navigation = useNavigation<any>();
   const { lockWallet } = useAppState();
-  const { totalBalance, assets, loading, error, refresh, getReceiveAddress } = useNomadWallet();
+  const { totalBalance, assets, loading, error, refresh, getReceiveAddress, history, historyLoading, historyError, historyLoaded, refreshHistory } = useNomadWallet();
+
+  // Coming back from Send or Receive: reload balance and activity so a new payment shows up.
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('focus', () => {
+      void refresh();
+      void refreshHistory();
+    });
+    return unsubscribe;
+  }, [navigation, refresh, refreshHistory]);
   const [address, setAddress] = useState('');
   const [showFull, setShowFull] = useState(false);
   const [tab, setTab] = useState<Tab>('assets');
@@ -52,7 +62,7 @@ export default function WalletHomeScreen() {
     <View style={s.root}>
       <ScrollView
         contentContainerStyle={s.scroll}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={C.green} />}
+        refreshControl={<RefreshControl refreshing={loading || historyLoading} onRefresh={() => { void refresh(); void refreshHistory(); }} tintColor={C.green} />}
       >
         <View style={s.header}>
           <View style={s.account}>
@@ -114,10 +124,13 @@ export default function WalletHomeScreen() {
             </View>
           )
         ) : (
-          <View style={s.empty}>
-            <Text style={s.emptyTitle}>No activity yet</Text>
-            <Text style={s.emptySub}>Transactions you send and receive will appear here.</Text>
-          </View>
+          <ActivityList
+            items={history}
+            loading={historyLoading}
+            loaded={historyLoaded}
+            error={historyError}
+            onRetry={() => void refreshHistory()}
+          />
         )}
       </ScrollView>
 
