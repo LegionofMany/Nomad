@@ -89,6 +89,11 @@ for (const [name, profile] of Object.entries(eas.build ?? {})) {
   const env = profile.env ?? {};
   if (env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL) invariant(/^https:\/\//.test(env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL), `EAS profile "${name}" must use an https Bitcoin API address.`);
   invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF=1. Native key derivation makes it unnecessary.`);
+  // This repository is public and EXPO_PUBLIC_ values are readable inside the app, so a node
+  // provider key must come from an EAS environment variable, never from eas.json.
+  for (const [key, value] of Object.entries(env)) {
+    invariant(!(typeof value === 'string' && /^https?:\/\//.test(value) && /[0-9a-f]{32,}|\/v[0-9]\/[A-Za-z0-9_-]{16,}/i.test(value)), `EAS profile "${name}" has what looks like an API key in ${key}. Store it with "eas env:create" instead of committing it.`);
+  }
   // 'closedtest' is the Play Store closed-testing build: testnet only, so it may carry the test window flag.
   if (name !== 'preview' && name !== 'development' && name !== 'closedtest') {
     invariant(env.EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF !== '1', `EAS profile "${name}" must not set EXPO_PUBLIC_NOMAD_TESTNET_FAST_KDF=1.`);

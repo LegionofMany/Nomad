@@ -5,6 +5,7 @@
   },
   "build": {
     "preview": {
+      "environment": "preview",
       "distribution": "internal",
       "android": {
         "buildType": "apk"
@@ -27,6 +28,7 @@
     },
     "closedtest": {
       "extends": "preview",
+      "environment": "preview",
       "distribution": "store",
       "autoIncrement": true,
       "android": {
