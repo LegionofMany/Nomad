@@ -17,7 +17,7 @@ This sheet is written from what the app actually does today. **Check every answe
 | Is all data encrypted in transit? | Yes | Every request uses https (checked in the release gate for the Bitcoin and update URLs) |
 | Can users request data deletion? | No account data is held; uninstall removes local data | No server-side user records |
 | Personal info (name, email, phone) | Not collected | No accounts |
-| Financial info | Not collected by us | Keys and balances stay on the phone. Public addresses go to blockchain data providers to read balances |
+| Financial info | Not collected by us | Keys and balances stay on the phone. Public addresses go to blockchain data providers (Bitcoin API, Sepolia node, Blockscout history) to read balances and history |
 | Location | Not collected | No location permission |
 | Photos, files, contacts, audio | Not collected | Permissions are blocked in app.json |
 | App activity / analytics | Not collected | No analytics library |

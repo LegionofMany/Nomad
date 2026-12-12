@@ -43,7 +43,7 @@ function buildEngine(): NomadWalletEngine {
       },
     },
     bitcoin: createEsploraProvider(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL || undefined),
-    evm: sepoliaRpc ? createSepoliaProvider(sepoliaRpc) : undefined,
+    evm: sepoliaRpc ? createSepoliaProvider(sepoliaRpc, process.env.EXPO_PUBLIC_NOMAD_SEPOLIA_HISTORY_URL || undefined) : undefined,
   });
 }
 

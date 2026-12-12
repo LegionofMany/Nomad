@@ -4,7 +4,7 @@
  * The web preview keeps the original Portfolio screen.
  */
 import React, { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 
 import { useAppState } from '../state/appState';
@@ -81,6 +81,16 @@ export default function WalletHomeScreen() {
             <Text style={s.addressHint}>{showFull ? 'tap to shorten' : 'tap to show full'}</Text>
           </Pressable>
         ) : null}
+        {address ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Share or copy your Bitcoin test address"
+            onPress={() => Share.share({ message: address }).catch(() => undefined)}
+            style={s.shareAddress}
+          >
+            <Text style={s.shareAddressText}>Copy or share address</Text>
+          </Pressable>
+        ) : null}
 
         <View style={s.balanceBox}>
           <Text style={s.balance}>{mainAmount}</Text>
@@ -155,6 +165,8 @@ const s = StyleSheet.create({
   addressChip: { alignSelf: 'center', marginTop: 20, borderRadius: 14, backgroundColor: C.panel2, borderWidth: 1, borderColor: C.borderSoft, paddingHorizontal: 14, paddingVertical: 8, alignItems: 'center', maxWidth: '100%' },
   addressText: { color: C.muted, fontSize: 12 },
   addressHint: { color: C.muted2, fontSize: 10, marginTop: 2 },
+  shareAddress: { alignSelf: 'center', marginTop: 10, paddingHorizontal: 14, paddingVertical: 6 },
+  shareAddressText: { color: C.blue, fontSize: 13, fontWeight: '800' },
   balanceBox: { alignItems: 'center', marginTop: 26, marginBottom: 26 },
   balance: { color: '#fff', fontSize: 36, fontWeight: '900', textAlign: 'center' },
   balanceSub: { color: C.muted2, fontSize: 13, marginTop: 6, textAlign: 'center' },

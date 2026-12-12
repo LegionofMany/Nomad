@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import type { NomadTransactionHistoryItem } from '../nomad/adapters/walletAdapter';
-import { DEFAULT_ESPLORA_TESTNET_URL, explorerTxUrl } from '../../src/engine';
+import { DEFAULT_ESPLORA_TESTNET_URL, explorerTxUrl, sepoliaExplorerTxUrl } from '../../src/engine';
 import { C } from '../ui/NomadShell';
 
 const shortId = (v: string) => (v.length > 20 ? `${v.slice(0, 10)}…${v.slice(-8)}` : v);
@@ -28,7 +28,12 @@ function ActivityRow({ item }: { item: NomadTransactionHistoryItem }) {
   const incoming = item.direction === 'received';
   const sign = item.direction === 'received' ? '+' : item.direction === 'fee' ? '−' : item.direction === 'sent' ? '−' : '';
   const color = item.status === 'failed' ? C.red : incoming ? C.green : '#fff';
-  const link = item.txHash ? explorerTxUrl(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL || DEFAULT_ESPLORA_TESTNET_URL, item.txHash) : null;
+  const isEvm = item.chainId === 'evm-sepolia';
+  const link = item.txHash
+    ? isEvm
+      ? sepoliaExplorerTxUrl(item.txHash)
+      : explorerTxUrl(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL || DEFAULT_ESPLORA_TESTNET_URL, item.txHash)
+    : null;
 
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`${titleFor(item)} ${item.amount} ${item.assetSymbol}`} onPress={() => setOpen(!open)} style={s.row}>
@@ -121,7 +126,7 @@ export function ActivityList({ items, loading, loaded, error, onRetry }: Props) 
         </View>
       )}
 
-      {items.length ? <Text style={s.foot}>Bitcoin test network only. Ethereum Sepolia history is not available yet.</Text> : null}
+      {items.length ? <Text style={s.foot}>Test networks only. These coins have no real value.</Text> : null}
     </View>
   );
 }

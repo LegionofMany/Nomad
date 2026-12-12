@@ -13,6 +13,7 @@
 import { JsonRpcProvider } from "ethers";
 import type { NomadTransactionHistoryItem } from "../../mobile/nomad/adapters/walletAdapter";
 import { buildHistory, type EsploraTx } from "./esploraHistory";
+import { DEFAULT_SEPOLIA_HISTORY_URL, buildEvmHistory } from "./blockscoutHistory";
 import type { BitcoinProvider, BitcoinUtxo, EvmChainProvider } from "./types";
 import { SEPOLIA_CHAIN_ID } from "./types";
 import { NomadEngineError } from "./errors";
@@ -48,6 +49,28 @@ async function request(fetchFn: FetchLike, url: string, init?: { method?: string
 }
 
 const HISTORY_EXTRA_PAGES = 3;
+const EVM_HISTORY_PAGES = 3;
+
+/** Same as request(), with a message that names what failed (used for the Ethereum history indexer). */
+async function requestJson(fetchFn: FetchLike, url: string, what: string): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const res = await Promise.race([
+      fetchFn(url, { headers: { Accept: "application/json" } }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), REQUEST_TIMEOUT_MS);
+      }),
+    ]);
+    const text = await res.text();
+    if (!res.ok) throw netError(`${what} is unavailable right now (${res.status}).`);
+    return text;
+  } catch (e) {
+    if (e instanceof NomadEngineError) throw e;
+    throw netError(`Could not load ${what}. Check your connection and try again.`);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export function createEsploraProvider(
   baseUrl: string = DEFAULT_ESPLORA_TESTNET_URL,
@@ -100,8 +123,14 @@ export function createEsploraProvider(
 }
 
 /** Sepolia over JSON-RPC. The RPC URL is configuration (use your own provider key in production). */
-export function createSepoliaProvider(rpcUrl: string): EvmChainProvider {
+export function createSepoliaProvider(
+  rpcUrl: string,
+  historyUrl: string = DEFAULT_SEPOLIA_HISTORY_URL,
+  fetchFn: FetchLike = (globalThis as any).fetch
+): EvmChainProvider {
   if (!/^https:\/\//.test(rpcUrl)) throw new Error("Sepolia RPC URL must use https");
+  if (!/^https:\/\//.test(historyUrl)) throw new Error("Sepolia history URL must use https");
+  const historyBase = historyUrl.replace(/\/+$/, "");
   const rpc = new JsonRpcProvider(rpcUrl, SEPOLIA_CHAIN_ID, { staticNetwork: true });
 
   return {
@@ -117,6 +146,23 @@ export function createSepoliaProvider(rpcUrl: string): EvmChainProvider {
       const res = await rpc.broadcastTransaction(rawHex);
       return res.hash;
     },
-    // Sepolia history needs an indexer (plain RPC cannot list by address), so it is intentionally not provided.
+    // Plain RPC cannot list transactions by address, so history comes from a public indexer
+    // (Blockscout). It only sees the wallet's public address.
+    async getHistory(address): Promise<NomadTransactionHistoryItem[]> {
+      const pages: unknown[][] = [];
+      let query = "";
+      for (let i = 0; i < EVM_HISTORY_PAGES; i++) {
+        const body = JSON.parse(
+          await requestJson(fetchFn, `${historyBase}/addresses/${address}/transactions${query}`, "Ethereum Sepolia history")
+        ) as { items?: unknown[]; next_page_params?: Record<string, unknown> | null };
+        pages.push(Array.isArray(body.items) ? body.items : []);
+        const next = body.next_page_params;
+        if (!next || typeof next !== "object") break;
+        const params = new URLSearchParams();
+        for (const [k, v] of Object.entries(next)) if (v !== null && v !== undefined) params.set(k, String(v));
+        query = `?${params.toString()}`;
+      }
+      return buildEvmHistory(pages, address, new Date().toISOString());
+    },
   };
 }
