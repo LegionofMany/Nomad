@@ -1,4 +1,26 @@
-import { addRecentRecipient, isOwnAddress, normalizeAddress, parseRecentRecipients, shortenAddress } from "../sendSafety";
+import { addRecentRecipient, classifyAddress, isOwnAddress, normalizeAddress, parseRecentRecipients, shortenAddress, wrongNetworkWarning } from "../sendSafety";
+
+describe("address kind", () => {
+  it("recognises the kinds of address", () => {
+    expect(classifyAddress("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")).toBe("bitcoin-mainnet");
+    expect(classifyAddress("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2")).toBe("bitcoin-mainnet");
+    expect(classifyAddress("tb1q37dp56lkadvyddfpdgs550z8026g78smyajjju")).toBe("bitcoin-test");
+    expect(classifyAddress("mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn")).toBe("bitcoin-test");
+    expect(classifyAddress("0x569e610D4b6a98E73ccF5382F42619A765Ea52F8")).toBe("ethereum");
+    expect(classifyAddress("alice")).toBe("unknown");
+    expect(classifyAddress("")).toBe("unknown");
+  });
+
+  it("warns about the wrong kind and stays quiet about the right one", () => {
+    const main = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
+    const test = "tb1q37dp56lkadvyddfpdgs550z8026g78smyajjju";
+    expect(wrongNetworkWarning(main, "bitcoin-test")).toContain("real Bitcoin");
+    expect(wrongNetworkWarning("0x569e610D4b6a98E73ccF5382F42619A765Ea52F8", "bitcoin-test")).toContain("Ethereum");
+    expect(wrongNetworkWarning(test, "bitcoin-mainnet")).toContain("test-network");
+    expect(wrongNetworkWarning(test, "bitcoin-test")).toBeNull();
+    expect(wrongNetworkWarning("reqrium-name", "bitcoin-test")).toBeNull();
+  });
+});
 
 const A = "tb1qaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const B = "tb1qbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";

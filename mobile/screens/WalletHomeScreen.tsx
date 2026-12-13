@@ -20,7 +20,7 @@ const shortAddress = (a: string) => (a.length > 18 ? `${a.slice(0, 10)}…${a.sl
 export default function WalletHomeScreen() {
   const navigation = useNavigation<any>();
   const { lockWallet } = useAppState();
-  const { totalBalance, assets, loading, error, refresh, getReceiveAddress, history, historyLoading, historyError, historyLoaded, refreshHistory } = useNomadWallet();
+  const { totalBalance, assets, loading, error, refresh, getReceiveAddress, history, historyLoading, historyError, historyLoaded, slowPending, refreshHistory } = useNomadWallet();
 
   // Coming back from Send or Receive: reload balance and activity so a new payment shows up.
   useEffect(() => {
@@ -139,6 +139,7 @@ export default function WalletHomeScreen() {
             loading={historyLoading}
             loaded={historyLoaded}
             error={historyError}
+            slowPending={slowPending}
             onRetry={() => void refreshHistory()}
           />
         )}

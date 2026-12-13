@@ -5,7 +5,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { useNomadSecurity, useNomadWallet } from '../nomad';
 import { BottomNav, C, NomadPage, Panel, useNomadLayout } from '../ui/NomadShell';
-import { isOwnAddress, shortenAddress } from '../../src/engine/sendSafety';
+import { isOwnAddress, shortenAddress, wrongNetworkWarning } from '../../src/engine/sendSafety';
 import { loadRecentRecipients, rememberRecipient } from '../services/recipientStore';
 
 type DraftStatus = 'idle' | 'creating' | 'created' | 'sending' | 'sent' | 'failed';
@@ -151,6 +151,7 @@ export default function SendBitcoinScreen() {
   const totalUsd = total * btcPrice;
   const validRecipient = isBitcoinAddress(recipient, network);
   const sendingToSelf = isOwnAddress(recipient, [ownAddress]);
+  const networkWarning = wrongNetworkWarning(recipient, network === 'Bitcoin Mainnet' ? 'bitcoin-mainnet' : 'bitcoin-test');
   const validAmount = Number.isFinite(numericAmount) && numericAmount > 0 && total <= availableBtc;
   const canReview = validRecipient && !sendingToSelf && validAmount && security.status !== 'frozen';
 
@@ -195,7 +196,7 @@ export default function SendBitcoinScreen() {
     }
     if (!validRecipient) {
       setDraftStatus('failed');
-      setFeedback(`Enter a valid ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} Bitcoin address or Reqrium identity.`);
+      setFeedback(networkWarning || `Enter a valid ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} Bitcoin address or Reqrium identity.`);
       return;
     }
     if (sendingToSelf) {
@@ -370,7 +371,7 @@ export default function SendBitcoinScreen() {
               ? OWN_ADDRESS_MESSAGE
               : validRecipient
                 ? 'Recipient format accepted for review.'
-                : `This does not match the selected ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} format.`}
+                : networkWarning || `This does not match the selected ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} format.`}
           </Text>
         ) : null}
       </Panel>

@@ -53,6 +53,29 @@ export function parseRecentRecipients(stored: string | null | undefined): Recent
   return out;
 }
 
+export type AddressKind = "bitcoin-mainnet" | "bitcoin-test" | "ethereum" | "unknown";
+
+/**
+ * Tells what kind of address was typed. Note: testnet3, testnet4 and signet all share the same "tb1..."
+ * form, so a test address cannot be matched to one particular test network from the address alone.
+ */
+export function classifyAddress(value: string): AddressKind {
+  const v = value.trim();
+  if (/^0x[0-9a-f]{40}$/i.test(v)) return "ethereum";
+  if (/^bc1[ac-hj-np-z02-9]{11,71}$/i.test(v) || /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(v)) return "bitcoin-mainnet";
+  if (/^(tb1|bcrt1)[ac-hj-np-z02-9]{11,71}$/i.test(v) || /^[mn2][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(v)) return "bitcoin-test";
+  return "unknown";
+}
+
+/** A plain-words warning for the Send screen when the address belongs to the wrong kind of network. */
+export function wrongNetworkWarning(value: string, expected: "bitcoin-mainnet" | "bitcoin-test"): string | null {
+  const kind = classifyAddress(value);
+  if (kind === "unknown" || kind === expected) return null;
+  if (kind === "bitcoin-mainnet") return "This is a real Bitcoin (mainnet) address. This build only sends test coins, which cannot go to a real address.";
+  if (kind === "ethereum") return "This is an Ethereum address, not a Bitcoin address. Bitcoin test coins cannot be sent to it.";
+  return "This is a test-network address, but the selected network is real Bitcoin.";
+}
+
 /** Short form for lists: the start and end of an address. */
 export function shortenAddress(address: string): string {
   return address.length > 22 ? `${address.slice(0, 12)}…${address.slice(-8)}` : address;

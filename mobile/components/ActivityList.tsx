@@ -3,6 +3,7 @@ import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native'
 
 import type { NomadTransactionHistoryItem } from '../nomad/adapters/walletAdapter';
 import { DEFAULT_ESPLORA_TESTNET_URL, explorerTxUrl, sepoliaExplorerTxUrl } from '../../src/engine';
+import { activityTitle, amountSign, historyToCsv } from '../../src/engine/historyTools';
 import { C } from '../ui/NomadShell';
 
 const shortId = (v: string) => (v.length > 20 ? `${v.slice(0, 10)}…${v.slice(-8)}` : v);
@@ -13,20 +14,12 @@ function formatWhen(iso: string): string {
   return d.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function titleFor(item: NomadTransactionHistoryItem): string {
-  if (item.status === 'failed') return 'Failed';
-  switch (item.direction) {
-    case 'received': return item.status === 'pending' ? 'Receiving' : 'Received';
-    case 'sent': return item.status === 'pending' ? 'Sending' : 'Sent';
-    case 'fee': return 'Moved within wallet';
-    default: return 'Transaction';
-  }
-}
+const titleFor = activityTitle;
 
 function ActivityRow({ item }: { item: NomadTransactionHistoryItem }) {
   const [open, setOpen] = useState(false);
   const incoming = item.direction === 'received';
-  const sign = item.direction === 'received' ? '+' : item.direction === 'fee' ? '−' : item.direction === 'sent' ? '−' : '';
+  const sign = amountSign(item.direction);
   const color = item.status === 'failed' ? C.red : incoming ? C.green : '#fff';
   const isEvm = item.chainId === 'evm-sepolia';
   const link = item.txHash
@@ -101,11 +94,21 @@ type Props = {
   loaded: boolean;
   error: string | null;
   onRetry: () => void;
+  /** Number of transactions that have been pending for an hour or more. */
+  slowPending?: number;
 };
 
-export function ActivityList({ items, loading, loaded, error, onRetry }: Props) {
+export function ActivityList({ items, loading, loaded, error, onRetry, slowPending = 0 }: Props) {
   return (
     <View>
+      {slowPending > 0 ? (
+        <View style={s.slowBox}>
+          <Text style={s.slowText}>
+            {slowPending === 1 ? '1 transaction has' : `${slowPending} transactions have`} been pending for over an hour.
+            Test networks can be slow, and a very low fee can make a transaction wait or drop out. Pull down to check again.
+          </Text>
+        </View>
+      ) : null}
       {error ? (
         <View style={s.errorBox}>
           <Text style={s.errorText}>{items.length ? 'Could not refresh activity. Showing the last loaded list.' : 'Could not load activity.'} {error}</Text>
@@ -126,6 +129,16 @@ export function ActivityList({ items, loading, loaded, error, onRetry }: Props) 
         </View>
       )}
 
+      {items.length ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Export transaction history"
+          onPress={() => Share.share({ title: 'Nomad transaction history', message: historyToCsv(items) }).catch(() => undefined)}
+          style={s.exportBtn}
+        >
+          <Text style={s.btnText}>Export history (CSV)</Text>
+        </Pressable>
+      ) : null}
       {items.length ? <Text style={s.foot}>Test networks only. These coins have no real value.</Text> : null}
     </View>
   );
@@ -155,5 +168,8 @@ const s = StyleSheet.create({
   empty: { alignItems: 'center', paddingVertical: 36, paddingHorizontal: 12 },
   emptyTitle: { color: '#fff', fontSize: 16, fontWeight: '800' },
   emptySub: { color: C.muted2, fontSize: 13, textAlign: 'center', lineHeight: 19, marginTop: 8 },
+  slowBox: { borderWidth: 1, borderColor: C.orange, backgroundColor: 'rgba(255,152,20,.12)', borderRadius: 12, padding: 12, marginVertical: 10 },
+  slowText: { color: C.orange, fontSize: 13, lineHeight: 19 },
+  exportBtn: { alignSelf: 'center', marginTop: 16, borderWidth: 1, borderColor: C.border, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
   foot: { color: C.muted2, fontSize: 11, textAlign: 'center', marginTop: 16 },
 });

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { countSlowPending, trackPending } from '../../../src/engine/historyTools';
 import { useNomadAdapters } from '../adapters/NomadAdaptersProvider';
 import type {
   NomadAsset,
@@ -22,6 +23,8 @@ export type NomadWalletState = {
   historyError: string | null;
   /** True once a history request has finished at least once (so "no activity" is a real answer). */
   historyLoaded: boolean;
+  /** How many transactions have been pending for an hour or more since this phone first saw them. */
+  slowPending: number;
   refreshHistory(): Promise<void>;
   getReceiveAddress(assetSymbol: string): Promise<string>;
   createTransaction(draft: NomadTransactionDraft): Promise<NomadSignedTransaction>;
@@ -67,6 +70,9 @@ export function useNomadWallet(adapterOverride?: NomadOverlayAdapters): NomadWal
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [slowPending, setSlowPending] = useState(0);
+  // When this phone first saw each pending transaction. Kept in memory only.
+  const pendingSeen = useRef<Map<string, number>>(new Map());
 
   const refreshHistory = useCallback(async () => {
     if (!wallet?.getTransactionHistory) {
@@ -76,7 +82,11 @@ export function useNomadWallet(adapterOverride?: NomadOverlayAdapters): NomadWal
     try {
       setHistoryLoading(true);
       setHistoryError(null);
-      setHistory(await wallet.getTransactionHistory());
+      const list = await wallet.getTransactionHistory();
+      const now = Date.now();
+      pendingSeen.current = trackPending(pendingSeen.current, list, now);
+      setSlowPending(countSlowPending(pendingSeen.current, now));
+      setHistory(list);
       setHistoryLoaded(true);
     } catch (err) {
       // Keep any list we already have; show why the refresh failed.
@@ -126,12 +136,12 @@ export function useNomadWallet(adapterOverride?: NomadOverlayAdapters): NomadWal
   return useMemo(
     () => ({
       totalBalance, assets, loading, error, refresh,
-      history, historyLoading, historyError, historyLoaded, refreshHistory,
+      history, historyLoading, historyError, historyLoaded, slowPending, refreshHistory,
       getReceiveAddress, createTransaction, canSend, sendTransaction,
     }),
     [
       totalBalance, assets, loading, error, refresh,
-      history, historyLoading, historyError, historyLoaded, refreshHistory,
+      history, historyLoading, historyError, historyLoaded, slowPending, refreshHistory,
       getReceiveAddress, createTransaction, canSend, sendTransaction,
     ],
   );
