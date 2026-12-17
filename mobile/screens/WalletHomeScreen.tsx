@@ -42,6 +42,18 @@ export default function WalletHomeScreen() {
     return () => { cancelled = true; };
   }, [getReceiveAddress]);
 
+  // Ethereum Sepolia address, only when that network is connected on this phone.
+  const hasEth = assets.some((a) => a.symbol.toUpperCase() === 'SEPOLIAETH');
+  const [ethAddress, setEthAddress] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    if (!hasEth) { setEthAddress(''); return undefined; }
+    getReceiveAddress('SepoliaETH')
+      .then((a) => { if (!cancelled) setEthAddress(a); })
+      .catch(() => { if (!cancelled) setEthAddress(''); });
+    return () => { cancelled = true; };
+  }, [getReceiveAddress, hasEth]);
+
   const main = assets.find((a) => /btc/i.test(a.symbol)) ?? assets[0];
   const mainAmount = main ? `${main.balance} ${main.symbol}` : totalBalance;
 
@@ -69,7 +81,7 @@ export default function WalletHomeScreen() {
             <View style={s.avatar}><Text style={s.avatarText}>N</Text></View>
             <View>
               <Text style={s.accountName}>Account 1</Text>
-              <View style={s.networkPill}><View style={s.dot} /><Text style={s.networkText}>Bitcoin Testnet</Text></View>
+              <View style={s.networkPill}><View style={s.dot} /><Text style={s.networkText}>{hasEth ? 'Bitcoin Testnet · Ethereum Sepolia' : 'Bitcoin Testnet'}</Text></View>
             </View>
           </View>
           <Pressable accessibilityRole="button" onPress={() => void lockWallet()} style={s.lockBtn}><Text style={s.lockText}>Lock</Text></Pressable>
@@ -88,7 +100,17 @@ export default function WalletHomeScreen() {
             onPress={() => Share.share({ message: address }).catch(() => undefined)}
             style={s.shareAddress}
           >
-            <Text style={s.shareAddressText}>Copy or share address</Text>
+            <Text style={s.shareAddressText}>{ethAddress ? 'Copy or share Bitcoin address' : 'Copy or share address'}</Text>
+          </Pressable>
+        ) : null}
+        {ethAddress ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Share or copy your Ethereum Sepolia test address"
+            onPress={() => Share.share({ message: ethAddress }).catch(() => undefined)}
+            style={s.shareAddress}
+          >
+            <Text style={s.shareAddressText}>Copy or share Ethereum address ({shortAddress(ethAddress)})</Text>
           </Pressable>
         ) : null}
 
