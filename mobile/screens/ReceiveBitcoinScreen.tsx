@@ -124,11 +124,14 @@ function ActionButton({ compact, icon, label, onPress }: { compact: boolean; ico
 export default function ReceiveBitcoinScreen() {
   const navigation = useNavigation<any>();
   const { compact, width } = useNomadLayout();
-  const { getReceiveAddress, canSend } = useNomadWallet();
+  const { getReceiveAddress, canSend, assets } = useNomadWallet();
+  const [chain, setChain] = useState<'btc' | 'eth'>('btc');
+  const isEth = chain === 'eth';
+  const hasEth = canSend && assets.some((a) => a.symbol.toUpperCase() === 'SEPOLIAETH');
   const { security } = useNomadSecurity();
   const [tab, setTab] = useState<TabName>('QR Code');
   // With a real wallet engine connected, NEVER show the example address. Only the demo build does.
-  const previewAddress = canSend ? '' : PREVIEW_BTC_ADDRESS;
+  const previewAddress = canSend ? '' : isEth ? '' : PREVIEW_BTC_ADDRESS;
   const [address, setAddress] = useState(previewAddress);
   const [source, setSource] = useState<AddressSource>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -136,8 +139,8 @@ export default function ReceiveBitcoinScreen() {
 
   // Copy, share and the QR code only work for a real address (or the demo address in demo builds).
   const usable = address !== '' && (source === 'live' || !canSend);
-  const paymentUri = useMemo(() => (address ? `bitcoin:${address}` : ''), [address]);
-  const networkName = address.toLowerCase().startsWith('tb1') ? 'Bitcoin Testnet' : 'Bitcoin Mainnet';
+  const paymentUri = useMemo(() => (address ? `${isEth ? 'ethereum' : 'bitcoin'}:${address}` : ''), [address, isEth]);
+  const networkName = isEth ? 'Ethereum Sepolia' : address.toLowerCase().startsWith('tb1') ? 'Bitcoin Testnet' : 'Bitcoin Mainnet';
   const qrSize = compact ? Math.max(202, Math.min(236, width - 86)) : Math.max(250, Math.min(340, width - 150));
   const systemLabel = security.status === 'frozen' ? 'FROZEN' : security.status === 'warning' ? 'REVIEW' : 'SECURE';
   const systemColor = security.status === 'frozen' ? C.red : security.status === 'warning' ? C.yellow : C.green;
@@ -148,9 +151,10 @@ export default function ReceiveBitcoinScreen() {
       setSource('loading');
       setError(null);
       setFeedback('');
-      const raw = await getReceiveAddress('BTC');
+      setAddress('');
+      const raw = await getReceiveAddress(isEth ? 'SepoliaETH' : 'BTC');
       const normalized = normalizeAdapterAddress(raw);
-      if (!isBitcoinAddress(normalized)) {
+      if (isEth ? !/^0x[0-9a-fA-F]{40}$/.test(normalized) : !isBitcoinAddress(normalized)) {
         setAddress(previewAddress);
         setSource('preview');
         setError(canSend ? 'Your wallet address could not be loaded. Nothing was shown, so nothing can be copied by mistake.' : 'Live wallet address unavailable. The displayed address is preview data only.');
@@ -163,7 +167,7 @@ export default function ReceiveBitcoinScreen() {
       setSource('preview');
       setError(nextError instanceof Error ? nextError.message : 'Unable to load the live Bitcoin receive address.');
     }
-  }, [getReceiveAddress, previewAddress, canSend]);
+  }, [getReceiveAddress, previewAddress, canSend, isEth]);
 
   useEffect(() => {
     void loadAddress();
@@ -195,8 +199,8 @@ export default function ReceiveBitcoinScreen() {
     }
     try {
       await Share.share({
-        title: 'Nomad Bitcoin receive address',
-        message: `Send Bitcoin to my Nomad wallet:\n${address}\n\nPayment request: ${paymentUri}`,
+        title: isEth ? 'Nomad Ethereum receive address' : 'Nomad Bitcoin receive address',
+        message: `Send ${isEth ? 'Sepolia test ether' : 'Bitcoin'} to my Nomad wallet:\n${address}\n\nPayment request: ${paymentUri}`,
       });
       setFeedback('Share sheet opened');
     } catch {
@@ -212,8 +216,8 @@ export default function ReceiveBitcoinScreen() {
             <BackArrow size={compact ? 21 : 27} />
           </Pressable>
           <View style={styles.headerCopy}>
-            <Text numberOfLines={1} style={[styles.title, compact && styles.titleCompact]}>Receive Bitcoin</Text>
-            <Text numberOfLines={1} style={[styles.subtitle, compact && styles.subtitleCompact]}>Receive BTC to your wallet</Text>
+            <Text numberOfLines={1} style={[styles.title, compact && styles.titleCompact]}>{isEth ? 'Receive Sepolia ETH' : 'Receive Bitcoin'}</Text>
+            <Text numberOfLines={1} style={[styles.subtitle, compact && styles.subtitleCompact]}>{isEth ? 'Receive test ether to your wallet' : 'Receive BTC to your wallet'}</Text>
           </View>
         </View>
         <View style={[styles.headerRight, compact && styles.headerRightCompact]}>
@@ -230,6 +234,22 @@ export default function ReceiveBitcoinScreen() {
         </View>
       </View>
 
+      {hasEth ? (
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+          {([['btc', 'Bitcoin Testnet'], ['eth', 'Ethereum Sepolia']] as const).map(([key, label]) => (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityLabel={`Receive on ${label}`}
+              onPress={() => { setChain(key); setFeedback(''); }}
+              style={{ flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 14, borderWidth: 1, borderColor: chain === key ? C.green : C.border }}
+            >
+              <Text style={{ color: chain === key ? C.green : '#fff', fontWeight: '800', fontSize: compact ? 12 : 15 }}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
       <SegmentTabs active={tab} compact={compact} onChange={(next) => { setTab(next); setFeedback(''); }} />
 
       <Panel style={[styles.receivePanel, compact && styles.receivePanelCompact]}>
@@ -244,7 +264,7 @@ export default function ReceiveBitcoinScreen() {
             <View style={[styles.verifiedRow, compact && styles.verifiedRowCompact]}>
               <VerifiedShield color={addressColor} size={compact ? 18 : 22} />
               <Text style={[styles.verifiedText, compact && styles.verifiedTextCompact]}>
-                {source === 'loading' ? 'Loading your BTC address…' : source === 'live' ? 'This is your BTC address' : canSend ? 'Wallet address unavailable. Unlock and retry.' : 'Preview BTC address — live wallet unavailable'}
+                {source === 'loading' ? `Loading your ${isEth ? 'Ethereum' : 'BTC'} address…` : source === 'live' ? `This is your ${isEth ? 'Ethereum' : 'BTC'} address` : canSend ? 'Wallet address unavailable. Unlock and retry.' : 'Preview address — live wallet unavailable'}
               </Text>
             </View>
             <Text style={[styles.shareHint, compact && styles.shareHintCompact]}>Share this address to receive payments</Text>
@@ -252,14 +272,14 @@ export default function ReceiveBitcoinScreen() {
         ) : (
           <View style={[styles.addressHero, compact && styles.addressHeroCompact]}>
             <ReceiveIcon kind="bitcoin" size={compact ? 47 : 68} />
-            <Text style={[styles.addressHeroTitle, compact && styles.addressHeroTitleCompact]}>Your Bitcoin Address</Text>
+            <Text style={[styles.addressHeroTitle, compact && styles.addressHeroTitleCompact]}>{isEth ? 'Your Ethereum Address' : 'Your Bitcoin Address'}</Text>
             <Text style={[styles.addressHeroSub, compact && styles.addressHeroSubCompact]}>{networkName} · Tap Copy Address before sharing</Text>
             <Text selectable style={[styles.largeAddress, compact && styles.largeAddressCompact]}>{source === 'loading' ? 'Loading wallet address…' : address || 'Unavailable'}</Text>
             <View style={[styles.uriBox, compact && styles.uriBoxCompact]}>
-              <Text style={styles.uriLabel}>Bitcoin payment URI</Text>
+              <Text style={styles.uriLabel}>{isEth ? 'Ethereum' : 'Bitcoin'} payment URI</Text>
               <Text selectable numberOfLines={2} style={[styles.uriText, compact && styles.uriTextCompact]}>{paymentUri}</Text>
             </View>
-            <Pressable accessibilityLabel="Copy Bitcoin payment request" accessibilityRole="button" onPress={() => void copyText(paymentUri, 'Bitcoin payment URI copied')} style={[styles.copyPaymentButton, compact && styles.copyPaymentButtonCompact]}>
+            <Pressable accessibilityLabel="Copy Bitcoin payment request" accessibilityRole="button" onPress={() => void copyText(paymentUri, (isEth ? 'Ethereum payment URI copied' : 'Bitcoin payment URI copied'))} style={[styles.copyPaymentButton, compact && styles.copyPaymentButtonCompact]}>
               <ReceiveIcon kind="copy" size={compact ? 19 : 23} />
               <Text style={[styles.copyPaymentText, compact && styles.copyPaymentTextCompact]}>Copy Payment Request</Text>
             </Pressable>
@@ -269,7 +289,7 @@ export default function ReceiveBitcoinScreen() {
         <View style={[styles.addressBox, compact && styles.addressBoxCompact]}>
           <View style={styles.addressHeadingRow}>
             <View>
-              <Text style={[styles.addressLabel, compact && styles.addressLabelCompact]}>Your Bitcoin Address</Text>
+              <Text style={[styles.addressLabel, compact && styles.addressLabelCompact]}>{isEth ? 'Your Ethereum Address' : 'Your Bitcoin Address'}</Text>
               <Text style={[styles.networkLabel, compact && styles.networkLabelCompact]}>{networkName}</Text>
             </View>
             <View style={[styles.sourcePill, source === 'live' ? styles.sourceLive : styles.sourcePreview]}>
@@ -278,7 +298,7 @@ export default function ReceiveBitcoinScreen() {
           </View>
           <View style={[styles.addressLine, compact && styles.addressLineCompact]}>
             <Text selectable numberOfLines={compact ? 2 : 1} style={[styles.addressText, compact && styles.addressTextCompact]}>{source === 'loading' ? 'Loading wallet address…' : address || 'Unavailable'}</Text>
-            <Pressable accessibilityLabel="Copy Bitcoin address" accessibilityRole="button" onPress={() => void copyText(address, 'Bitcoin address copied')} style={[styles.copySquare, compact && styles.copySquareCompact]}>
+            <Pressable accessibilityLabel="Copy Bitcoin address" accessibilityRole="button" onPress={() => void copyText(address, (isEth ? 'Ethereum address copied' : 'Bitcoin address copied'))} style={[styles.copySquare, compact && styles.copySquareCompact]}>
               <ReceiveIcon kind="copy" size={compact ? 19 : 24} />
             </Pressable>
           </View>
@@ -293,14 +313,14 @@ export default function ReceiveBitcoinScreen() {
 
         <View style={[styles.actionRow, compact && styles.actionRowCompact]}>
           <ActionButton compact={compact} icon="share" label="Share" onPress={() => void shareAddress()} />
-          <ActionButton compact={compact} icon="copy" label="Copy Address" onPress={() => void copyText(address, 'Bitcoin address copied')} />
+          <ActionButton compact={compact} icon="copy" label="Copy Address" onPress={() => void copyText(address, (isEth ? 'Ethereum address copied' : 'Bitcoin address copied'))} />
         </View>
 
         <View style={[styles.importantBox, compact && styles.importantBoxCompact]}>
           <View style={[styles.infoIcon, compact && styles.infoIconCompact]}><ReceiveIcon kind="info" size={compact ? 24 : 31} /></View>
           <View style={[styles.importantCopy, compact && styles.importantCopyCompact]}>
             <Text style={[styles.importantTitle, compact && styles.importantTitleCompact]}>Important</Text>
-            <Text style={[styles.importantText, compact && styles.importantTextCompact]}>{networkName === 'Bitcoin Testnet' ? `TEST NETWORK: this wallet reads Bitcoin ${bitcoinTestNetworkLabel(describeBitcoinTestNetwork(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL))}. Only send ${bitcoinTestNetworkLabel(describeBitcoinTestNetwork(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL))} coins here. A faucet for another test network may say "sent", but the coins will not appear. Real bitcoin sent here would be lost.` : 'Only send BTC to this address. Sending other assets may result in permanent loss.'}</Text>
+            <Text style={[styles.importantText, compact && styles.importantTextCompact]}>{isEth ? 'TEST NETWORK: this is Ethereum Sepolia. Only send Sepolia test ether here. Real ether, or tokens from other networks, sent to this address may be lost.' : networkName === 'Bitcoin Testnet' ? `TEST NETWORK: this wallet reads Bitcoin ${bitcoinTestNetworkLabel(describeBitcoinTestNetwork(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL))}. Only send ${bitcoinTestNetworkLabel(describeBitcoinTestNetwork(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL))} coins here. A faucet for another test network may say "sent", but the coins will not appear. Real bitcoin sent here would be lost.` : 'Only send BTC to this address. Sending other assets may result in permanent loss.'}</Text>
           </View>
         </View>
       </Panel>

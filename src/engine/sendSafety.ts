@@ -68,9 +68,10 @@ export function classifyAddress(value: string): AddressKind {
 }
 
 /** A plain-words warning for the Send screen when the address belongs to the wrong kind of network. */
-export function wrongNetworkWarning(value: string, expected: "bitcoin-mainnet" | "bitcoin-test"): string | null {
+export function wrongNetworkWarning(value: string, expected: "bitcoin-mainnet" | "bitcoin-test" | "ethereum"): string | null {
   const kind = classifyAddress(value);
   if (kind === "unknown" || kind === expected) return null;
+  if (expected === "ethereum") return "This is a Bitcoin address. Sepolia test ether can only be sent to an Ethereum address that starts with 0x.";
   if (kind === "bitcoin-mainnet") return "This is a real Bitcoin (mainnet) address. This build only sends test coins, which cannot go to a real address.";
   if (kind === "ethereum") return "This is an Ethereum address, not a Bitcoin address. Bitcoin test coins cannot be sent to it.";
   return "This is a test-network address, but the selected network is real Bitcoin.";
