@@ -74,3 +74,28 @@ export function countSlowPending(seen: ReadonlyMap<string, number>, nowMs: numbe
   for (const firstSeen of seen.values()) if (nowMs - firstSeen >= thresholdMs) n++;
   return n;
 }
+
+// ---- incoming payments --------------------------------------------------
+
+/**
+ * Finds payments that arrived since the last look. The first call only records what is already there
+ * (so opening the app never announces old payments). Pass the returned `next` set back in next time.
+ */
+export function detectIncoming(
+  seen: ReadonlySet<string> | null,
+  items: NomadTransactionHistoryItem[],
+): { next: Set<string>; fresh: NomadTransactionHistoryItem[] } {
+  const next = new Set(items.map((i) => i.id));
+  if (seen === null) return { next, fresh: [] };
+  return { next, fresh: items.filter((i) => i.direction === "received" && i.status !== "failed" && !seen.has(i.id)) };
+}
+
+/** One line for the "money arrived" banner. */
+export function incomingMessage(fresh: NomadTransactionHistoryItem[]): string {
+  if (fresh.length === 0) return "";
+  if (fresh.length === 1) {
+    const i = fresh[0];
+    return `Received ${i.amount} ${i.assetSymbol}${i.status === "pending" ? " (waiting for confirmation)" : ""}`;
+  }
+  return `${fresh.length} new payments received`;
+}

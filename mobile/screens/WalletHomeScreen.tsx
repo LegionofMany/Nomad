@@ -3,14 +3,16 @@
  * Account header, network, balance, Send / Receive, assets and activity, bottom tabs.
  * The web preview keeps the original Portfolio screen.
  */
-import React, { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, AppState, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 
 import { useAppState } from '../state/appState';
 import { useNomadWallet } from '../nomad/hooks/useNomadWallet';
 import { AppTabBar } from '../components/AppTabBar';
 import { ActivityList } from '../components/ActivityList';
+import { detectIncoming, incomingMessage } from '../../src/engine/historyTools';
+import type { NomadTransactionHistoryItem } from '../nomad/adapters/walletAdapter';
 import { C, NomadGlyph } from '../ui/NomadShell';
 
 type Tab = 'assets' | 'activity';
@@ -20,7 +22,53 @@ const shortAddress = (a: string) => (a.length > 18 ? `${a.slice(0, 10)}…${a.sl
 export default function WalletHomeScreen() {
   const navigation = useNavigation<any>();
   const { lockWallet } = useAppState();
-  const { totalBalance, assets, loading, error, refresh, getReceiveAddress, history, historyLoading, historyError, historyLoaded, slowPending, refreshHistory } = useNomadWallet();
+  const { totalBalance, assets, loading, error, refresh, getReceiveAddress, history, historyLoading, historyError, historyLoaded, slowPending, refreshHistory, sendTransaction, canSend } = useNomadWallet();
+
+  // Tell the owner when a payment arrives while the app is open. The first look only records what is there.
+  const seenIds = useRef<Set<string> | null>(null);
+  const [incomingNote, setIncomingNote] = useState('');
+  useEffect(() => {
+    if (!historyLoaded) return;
+    const { next, fresh } = detectIncoming(seenIds.current, history);
+    seenIds.current = next;
+    if (fresh.length) setIncomingNote(incomingMessage(fresh));
+  }, [history, historyLoaded]);
+
+  // Check for new activity every 45 seconds while the app is open and in front.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      void refresh();
+      void refreshHistory();
+    }, 45_000);
+    return () => clearInterval(timer);
+  }, [refresh, refreshHistory]);
+
+  // Speed-up: re-send a waiting Bitcoin payment with a higher fee. The wallet shows its own approval first.
+  const speedUp = async (item: NomadTransactionHistoryItem) => {
+    if (!item.txHash || !item.counterparty) return;
+    try {
+      const result = await sendTransaction({
+        fromAsset: 'BTC',
+        toAddress: item.counterparty,
+        amount: item.amount,
+        chainId: 'bitcoin-testnet',
+        intent: 'send',
+        replacesTxid: item.txHash,
+        feePriority: 'priority',
+        requiresUserApproval: true,
+        createdBy: 'nomad_overlay',
+      });
+      if (result.status === 'broadcasted') {
+        Alert.alert('Speed-up sent', 'The payment was re-sent with a higher fee. It can take a moment to show here.');
+        void refreshHistory();
+      } else {
+        Alert.alert('Could not speed up', result.failure?.message || 'The network did not accept the new payment. The original is unchanged.');
+      }
+    } catch (err) {
+      Alert.alert('Could not speed up', err instanceof Error ? err.message : 'The original payment is unchanged.');
+    }
+  };
 
   // Coming back from Send or Receive: reload balance and activity so a new payment shows up.
   useEffect(() => {
@@ -114,6 +162,12 @@ export default function WalletHomeScreen() {
           </Pressable>
         ) : null}
 
+        {incomingNote ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss payment notice" onPress={() => { setIncomingNote(''); setTab('activity'); }} style={s.incoming}>
+            <Text style={s.incomingText}>↓ {incomingNote}. Tap to see it.</Text>
+          </Pressable>
+        ) : null}
+
         <View style={s.balanceBox}>
           <Text style={s.balance}>{mainAmount}</Text>
           <Text style={s.balanceSub}>{main ? 'Test coins, no real value' : 'Fund this wallet from a testnet faucet'}</Text>
@@ -162,6 +216,7 @@ export default function WalletHomeScreen() {
             loaded={historyLoaded}
             error={historyError}
             slowPending={slowPending}
+            onSpeedUp={canSend ? (item) => void speedUp(item) : undefined}
             onRetry={() => void refreshHistory()}
           />
         )}
@@ -173,6 +228,8 @@ export default function WalletHomeScreen() {
 }
 
 const s = StyleSheet.create({
+  incoming: { borderWidth: 1, borderColor: C.green, backgroundColor: 'rgba(34,214,127,.12)', borderRadius: 12, padding: 12, marginTop: 12 },
+  incomingText: { color: C.green, fontSize: 14, fontWeight: '800' },
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { padding: 20, paddingBottom: 28 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

@@ -16,7 +16,8 @@ function formatWhen(iso: string): string {
 
 const titleFor = activityTitle;
 
-function ActivityRow({ item }: { item: NomadTransactionHistoryItem }) {
+function ActivityRow({ item, onSpeedUp }: { item: NomadTransactionHistoryItem; onSpeedUp?: (item: NomadTransactionHistoryItem) => void }) {
+  const canSpeedUp = Boolean(onSpeedUp) && item.direction === 'sent' && item.status === 'pending' && item.chainId === 'bitcoin-testnet' && Boolean(item.txHash) && Boolean(item.counterparty);
   const [open, setOpen] = useState(false);
   const incoming = item.direction === 'received';
   const sign = amountSign(item.direction);
@@ -71,6 +72,11 @@ function ActivityRow({ item }: { item: NomadTransactionHistoryItem }) {
             </View>
           ) : null}
           <View style={s.buttons}>
+            {canSpeedUp ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Speed up this payment" onPress={() => onSpeedUp?.(item)} style={s.btn}>
+                <Text style={s.btnText}>Speed up</Text>
+              </Pressable>
+            ) : null}
             {link ? (
               <Pressable accessibilityRole="link" onPress={() => Linking.openURL(link).catch(() => undefined)} style={s.btn}>
                 <Text style={s.btnText}>View on explorer</Text>
@@ -96,9 +102,11 @@ type Props = {
   onRetry: () => void;
   /** Number of transactions that have been pending for an hour or more. */
   slowPending?: number;
+  /** Offered on waiting Bitcoin payments: re-send with a higher fee. */
+  onSpeedUp?: (item: NomadTransactionHistoryItem) => void;
 };
 
-export function ActivityList({ items, loading, loaded, error, onRetry, slowPending = 0 }: Props) {
+export function ActivityList({ items, loading, loaded, error, onRetry, slowPending = 0, onSpeedUp }: Props) {
   return (
     <View>
       {slowPending > 0 ? (
@@ -117,7 +125,7 @@ export function ActivityList({ items, loading, loaded, error, onRetry, slowPendi
       ) : null}
 
       {items.length ? (
-        items.map((item) => <ActivityRow key={item.id} item={item} />)
+        items.map((item) => <ActivityRow key={item.id} item={item} onSpeedUp={onSpeedUp} />)
       ) : loading || !loaded ? (
         error ? null : (
           <View style={s.empty}><Text style={s.emptyTitle}>Loading activity…</Text></View>

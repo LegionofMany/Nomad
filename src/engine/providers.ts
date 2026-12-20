@@ -91,6 +91,33 @@ export function createEsploraProvider(
       return list.map((u) => ({ txid: u.txid, vout: u.vout, value: BigInt(u.value) }));
     },
 
+    async getTransaction(txid: string) {
+      if (!/^[0-9a-f]{64}$/i.test(txid)) throw new Error("That is not a valid transaction id");
+      const tx = JSON.parse(await request(fetchFn, `${base}/tx/${txid}`)) as {
+        fee?: number;
+        weight?: number;
+        status?: { confirmed?: boolean };
+        vin?: { txid: string; vout: number; sequence: number; prevout?: { scriptpubkey_address?: string; value: number } }[];
+        vout?: { scriptpubkey_address?: string; value: number }[];
+      };
+      if (typeof tx.fee !== "number" || typeof tx.weight !== "number" || !tx.vin || !tx.vout) {
+        throw new Error("The Bitcoin service returned an incomplete transaction");
+      }
+      return {
+        confirmed: tx.status?.confirmed === true,
+        feeSats: BigInt(tx.fee),
+        vbytes: Math.ceil(tx.weight / 4),
+        inputs: tx.vin.map((v) => ({
+          txid: v.txid,
+          vout: v.vout,
+          value: BigInt(v.prevout?.value ?? 0),
+          address: v.prevout?.scriptpubkey_address ?? "",
+          sequence: v.sequence,
+        })),
+        outputs: tx.vout.map((o) => ({ address: o.scriptpubkey_address ?? "", value: BigInt(o.value) })),
+      };
+    },
+
     async getFeeRateSatPerVb(priority: FeePriority = "standard") {
       const est = JSON.parse(await request(fetchFn, `${base}/fee-estimates`)) as Record<string, number>;
       return pickFeeRate(est, priority);

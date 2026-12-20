@@ -28,7 +28,7 @@ import type {
 } from "../../mobile/nomad/adapters/walletAdapter";
 import { deriveBitcoinTestnetKey, deriveEvmKey, wipe } from "./derive";
 import type { BitcoinKey } from "./derive";
-import { formatSats, planBitcoinSend, signBitcoinPlan } from "./btc";
+import { RBF_SEQUENCE, formatSats, planBitcoinReplacement, planBitcoinSend, signBitcoinPlan } from "./btc";
 import type { BitcoinSendPlan, OwnedUtxo } from "./btc";
 import { planEvmTransfer, signEvmTransfer } from "./evm";
 import type { EvmTransferPlan } from "./evm";
@@ -48,8 +48,8 @@ const CONNECT_TYPED_ALLOWED = ["BuyerAcceptance", "Permit"];
 const MAX_PENDING = 20;
 
 type Prepared =
-  | { chainId: typeof BITCOIN_TESTNET_ID; review: TransactionReview; btc: BitcoinSendPlan }
-  | { chainId: typeof EVM_SEPOLIA_ID; review: TransactionReview; evm: EvmTransferPlan };
+  | { chainId: typeof BITCOIN_TESTNET_ID; review: TransactionReview; btc: BitcoinSendPlan; replacement?: boolean }
+  | { chainId: typeof EVM_SEPOLIA_ID; review: TransactionReview; evm: EvmTransferPlan; replacement?: boolean };
 
 interface Addresses {
   btcReceive: string;
@@ -187,7 +187,9 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
 
     // Travel Pocket: refuse a send over the trip allowance before the owner is even asked.
     const pocketState = this.cfg.pocket ? await this.cfg.pocket.load() : null;
-    const spend = checkSpend(pocketState, prepared.chainId, prepared.review.amount, this.now());
+    // A speed-up replaces a payment that was already counted, so it must not be counted twice.
+    const isReplacement = prepared.replacement === true;
+    const spend = isReplacement ? ({ ok: true } as ReturnType<typeof checkSpend>) : checkSpend(pocketState, prepared.chainId, prepared.review.amount, this.now());
     if (!spend.ok) throw invalid(spend.message);
     if (spend.note) prepared.review.pocketNote = spend.note;
 
@@ -196,7 +198,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     await this.requireUnlocked(); // the wallet may have been locked while the review was open
 
     // Count it as spent now (signing is the commitment), re-reading in case the pocket changed meanwhile.
-    if (this.cfg.pocket) {
+    if (this.cfg.pocket && !isReplacement) {
       const latest = await this.cfg.pocket.load();
       const again = checkSpend(latest, prepared.chainId, prepared.review.amount, this.now());
       if (!again.ok) throw invalid(again.message);
@@ -424,6 +426,57 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     return (chain ?? bySymbol) as EngineChainId;
   }
 
+  /** Builds a higher-fee replacement for one of our own payments that is still waiting. Nothing is signed here. */
+  private async prepareSpeedUp(
+    txid: string,
+    to: string,
+    priority: "economy" | "standard" | "priority" | undefined,
+    a: { btcReceive: string; btcChange: string },
+  ): Promise<Prepared> {
+    const provider = this.cfg.bitcoin;
+    if (!provider?.getTransaction) throw noProvider("Bitcoin speed-up");
+    const tx = await provider.getTransaction(txid);
+    if (tx.confirmed) throw invalid("This payment is already confirmed, so it cannot be sped up.");
+    if (tx.inputs.length === 0 || tx.inputs.some((i) => i.sequence > RBF_SEQUENCE)) {
+      throw invalid("This payment was sent without the option to replace it, so it cannot be sped up. Wait for it to confirm.");
+    }
+    const inputs: OwnedUtxo[] = tx.inputs.map((i) => {
+      const kind = i.address === a.btcReceive ? "receive" : i.address === a.btcChange ? "change" : null;
+      if (!kind) throw invalid("This payment uses coins that are not in this wallet, so it cannot be sped up.");
+      return { txid: i.txid, vout: i.vout, value: i.value, kind };
+    });
+    const change = tx.outputs.filter((o) => o.address === a.btcChange);
+    const others = tx.outputs.filter((o) => o.address !== a.btcChange);
+    if (others.length !== 1 || change.length > 1) throw invalid("Only a payment to one recipient can be sped up.");
+    if (others[0].address.toLowerCase() !== to.toLowerCase()) throw invalid("The recipient does not match the original payment.");
+
+    const plan = planBitcoinReplacement({
+      inputs,
+      toAddress: others[0].address,
+      amountSats: others[0].value,
+      changeAddress: a.btcChange,
+      oldChangeSats: change[0]?.value ?? 0n,
+      oldFeeSats: tx.feeSats,
+      oldVbytes: tx.vbytes,
+      feeRateSatPerVb: await provider.getFeeRateSatPerVb(priority ?? "priority"),
+    });
+    return {
+      chainId: BITCOIN_TESTNET_ID,
+      btc: plan,
+      replacement: true,
+      review: {
+        chainId: BITCOIN_TESTNET_ID,
+        fromAddress: a.btcReceive,
+        toAddress: plan.toAddress,
+        amount: formatSats(plan.amountSats),
+        assetSymbol: "tBTC",
+        feeEstimate: formatSats(plan.feeSats),
+        feeAssetSymbol: "tBTC",
+        memo: `Speed-up: replaces the waiting payment ${txid.slice(0, 10)}… The recipient still gets the same amount; only the fee goes up.`,
+      },
+    };
+  }
+
   private async prepare(draft: NomadTransactionDraft): Promise<Prepared> {
     await this.requireUnlocked();
     const chain = this.resolveChain(draft.fromAsset, draft.chainId);
@@ -434,6 +487,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       const provider = this.cfg.bitcoin;
       if (!provider) throw noProvider("Bitcoin");
       const to = assertBitcoinTestnetAddress(draft.toAddress);
+      if (draft.replacesTxid) return this.prepareSpeedUp(draft.replacesTxid, to, draft.feePriority, a);
       const amountSats = parseBtcAmountToSats(draft.amount);
 
       const utxos: OwnedUtxo[] = [

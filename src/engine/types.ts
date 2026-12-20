@@ -59,6 +59,15 @@ export interface BitcoinUtxo {
   value: bigint; // satoshis
 }
 
+/** What the network knows about one transaction, used to speed up a payment that is still waiting. */
+export interface BitcoinTxDetail {
+  confirmed: boolean;
+  feeSats: bigint;
+  vbytes: number;
+  inputs: { txid: string; vout: number; value: bigint; address: string; sequence: number }[];
+  outputs: { address: string; value: bigint }[];
+}
+
 export interface BitcoinProvider {
   getUtxos(address: string): Promise<BitcoinUtxo[]>;
   /** Suggested fee rate in satoshis per virtual byte. */
@@ -66,6 +75,7 @@ export interface BitcoinProvider {
   /** Broadcasts a raw hex transaction and returns its txid. */
   broadcast(rawHex: string): Promise<string>;
   getHistory?(addresses: string[]): Promise<NomadTransactionHistoryItem[]>;
+  getTransaction?(txid: string): Promise<BitcoinTxDetail>;
 }
 
 export interface EvmChainProvider {

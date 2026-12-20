@@ -71,3 +71,35 @@ describe("pending too long", () => {
     expect(countSlowPending(new Map(), HOUR)).toBe(0);
   });
 });
+
+import { detectIncoming, incomingMessage } from "../historyTools";
+
+describe("incoming payments", () => {
+  const mk = (id: string, direction: "sent" | "received", status: "pending" | "confirmed" | "failed" = "confirmed") =>
+    ({ id, assetSymbol: "tBTC", amount: "0.00100000", direction, status, timestamp: "2026-01-01T00:00:00Z" }) as never;
+
+  it("records the first look without announcing anything", () => {
+    const r = detectIncoming(null, [mk("a", "received")]);
+    expect(r.fresh).toEqual([]);
+    expect([...r.next]).toEqual(["a"]);
+  });
+
+  it("announces only new received payments", () => {
+    const first = detectIncoming(null, [mk("a", "received")]);
+    const second = detectIncoming(first.next, [mk("a", "received"), mk("b", "received", "pending"), mk("c", "sent"), mk("d", "received", "failed")]);
+    expect(second.fresh.map((i: { id: string }) => i.id)).toEqual(["b"]);
+    expect(incomingMessage(second.fresh)).toBe("Received 0.00100000 tBTC (waiting for confirmation)");
+  });
+
+  it("does not announce the same payment twice", () => {
+    const first = detectIncoming(null, []);
+    const second = detectIncoming(first.next, [mk("b", "received")]);
+    const third = detectIncoming(second.next, [mk("b", "received", "confirmed")]);
+    expect(third.fresh).toEqual([]);
+  });
+
+  it("summarises several payments", () => {
+    expect(incomingMessage([mk("x", "received"), mk("y", "received")])).toBe("2 new payments received");
+    expect(incomingMessage([])).toBe("");
+  });
+});

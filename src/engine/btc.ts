@@ -11,6 +11,8 @@ import type { BitcoinKey } from "./derive";
 import type { BitcoinUtxo } from "./types";
 import { invalid } from "./errors";
 
+/** Marks every input as replaceable (BIP125), so a stuck payment can later be re-sent with a higher fee. */
+export const RBF_SEQUENCE = 0xfffffffd;
 const DUST_SATS = 546n;
 const MAX_FEE_RATE_SAT_PER_VB = 500;
 const MAX_FEE_SATS = 1_000_000n; // 0.01 BTC: refuse anything above this
@@ -84,12 +86,54 @@ export function planBitcoinSend(args: {
   throw invalid("Insufficient funds to cover the amount and the network fee.");
 }
 
+/**
+ * Plans a replacement for a payment that is still waiting: the same coins and the same recipient, with a
+ * higher fee paid out of the change. Network rules (BIP125) need the new fee to be at least the old fee
+ * plus 1 sat/vB of the transaction size. The recipient always receives exactly the same amount.
+ */
+export function planBitcoinReplacement(args: {
+  inputs: OwnedUtxo[];
+  toAddress: string;
+  amountSats: bigint;
+  changeAddress: string;
+  oldChangeSats: bigint;
+  oldFeeSats: bigint;
+  oldVbytes: number;
+  feeRateSatPerVb: number;
+}): BitcoinSendPlan {
+  const rate = args.feeRateSatPerVb;
+  if (!Number.isFinite(rate) || rate <= 0) throw invalid("The network returned an unusable fee rate. Try again.");
+  if (rate > MAX_FEE_RATE_SAT_PER_VB) {
+    throw invalid(`The network fee rate (${rate} sat/vB) is unusually high, so the speed-up was blocked. Try again later.`);
+  }
+  const vbytes = BigInt(Math.max(1, Math.ceil(args.oldVbytes)));
+  const byRate = BigInt(Math.ceil(rate)) * vbytes;
+  const byRule = args.oldFeeSats + vbytes;
+  const newFee = byRate > byRule ? byRate : byRule;
+  if (newFee > MAX_FEE_SATS) throw invalid("The network fee is too high for this speed-up, so it was blocked.");
+
+  const extra = newFee - args.oldFeeSats;
+  const remaining = args.oldChangeSats - extra;
+  if (remaining < 0n) throw invalid("There is not enough change left in this payment to raise its fee.");
+  const hasChange = remaining >= DUST_SATS;
+  return {
+    inputs: args.inputs,
+    toAddress: args.toAddress,
+    amountSats: args.amountSats,
+    changeSats: hasChange ? remaining : 0n,
+    changeAddress: args.changeAddress,
+    feeSats: hasChange ? newFee : args.oldFeeSats + args.oldChangeSats, // leftover dust goes to the fee
+    vbytes: Number(vbytes),
+  };
+}
+
 export function signBitcoinPlan(plan: BitcoinSendPlan, keys: BitcoinSigningKeys): { rawHex: string; txid: string } {
   const psbt = new Psbt({ network: networks.testnet });
   for (const u of plan.inputs) {
     psbt.addInput({
       hash: u.txid,
       index: u.vout,
+      sequence: RBF_SEQUENCE,
       witnessUtxo: { script: keys[u.kind].script, value: Number(u.value) },
     });
   }
