@@ -444,7 +444,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
         utxos,
         toAddress: to,
         amountSats,
-        feeRateSatPerVb: await provider.getFeeRateSatPerVb(),
+        feeRateSatPerVb: await provider.getFeeRateSatPerVb(draft.feePriority),
         changeAddress: a.btcChange,
       });
       return {

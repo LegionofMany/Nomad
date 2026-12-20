@@ -62,7 +62,7 @@ export interface BitcoinUtxo {
 export interface BitcoinProvider {
   getUtxos(address: string): Promise<BitcoinUtxo[]>;
   /** Suggested fee rate in satoshis per virtual byte. */
-  getFeeRateSatPerVb(): Promise<number>;
+  getFeeRateSatPerVb(priority?: "economy" | "standard" | "priority"): Promise<number>;
   /** Broadcasts a raw hex transaction and returns its txid. */
   broadcast(rawHex: string): Promise<string>;
   getHistory?(addresses: string[]): Promise<NomadTransactionHistoryItem[]>;

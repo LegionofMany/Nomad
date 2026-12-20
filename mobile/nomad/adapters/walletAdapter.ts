@@ -88,6 +88,8 @@ export type NomadTransactionDraft = {
   amount: string;
   networkFee?: string;
   memo?: string;
+  /** How quickly a Bitcoin payment should confirm. Sets the fee rate; the wallet still shows the exact fee. */
+  feePriority?: 'economy' | 'standard' | 'priority';
   chainId?: string;
   fromAccountId?: string;
   intent?: 'send' | 'swap' | 'pos_approval' | 'travel_pocket_top_up';

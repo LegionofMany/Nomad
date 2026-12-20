@@ -42,6 +42,7 @@
       "expo-asset",
       "expo-secure-store",
       ["expo-local-authentication", { "faceIDPermission": "Nomad uses Face ID to confirm it is you before showing your Time Sets." }],
+      ["expo-camera", { "cameraPermission": "Nomad uses the camera only to scan a payment QR code. Nothing is saved or sent.", "recordAudioAndroid": false }],
       "react-native-quick-crypto"
     ],
     "extra": {

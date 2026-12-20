@@ -6,6 +6,10 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useNomadSecurity, useNomadWallet } from '../nomad';
 import { BottomNav, C, NomadPage, Panel, useNomadLayout } from '../ui/NomadShell';
 import { classifyAddress, isOwnAddress, shortenAddress, wrongNetworkWarning } from '../../src/engine/sendSafety';
+import { estimateFeeBtc, pickFeeRates, type FeePriority } from '../../src/engine/feeRates';
+import { parsePaymentUri } from '../../src/engine/paymentUri';
+import { DEFAULT_ESPLORA_TESTNET_URL } from '../../src/engine';
+import { QrScannerModal } from '../components/QrScannerModal';
 import { loadRecentRecipients, rememberRecipient } from '../services/recipientStore';
 
 type DraftStatus = 'idle' | 'creating' | 'created' | 'sending' | 'sent' | 'failed';
@@ -152,8 +156,25 @@ export default function SendBitcoinScreen() {
   const btcPrice = isEth ? 0 : Number.isFinite(derivedPrice) && derivedPrice > 0 ? derivedPrice : FALLBACK_BTC_PRICE;
   const availableFiatLabel = isEth ? '$0.00' : btcAsset?.fiatValueUsd || (canSend ? '$0.00' : '$22,123.10');
 
+  // Live fee rates from the same Bitcoin service the wallet uses. If they cannot be loaded, the fixed
+  // estimates below are shown instead; the wallet always asks the network again when it builds the payment.
+  const [liveRates, setLiveRates] = useState<Record<FeePriority, number> | null>(null);
+  useEffect(() => {
+    if (isEth || !canSend) return undefined;
+    let cancelled = false;
+    const base = (process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL || DEFAULT_ESPLORA_TESTNET_URL).replace(/\/$/, '');
+    fetch(`${base}/fee-estimates`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('fee'))))
+      .then((est) => { if (!cancelled) setLiveRates(pickFeeRates(est as Record<string, number>)); })
+      .catch(() => { if (!cancelled) setLiveRates(null); });
+    return () => { cancelled = true; };
+  }, [isEth, canSend]);
+  const priorityOf = (choice: FeeChoice): FeePriority => choice.toLowerCase() as FeePriority;
+  const feeFor = (choice: FeeChoice) => (liveRates ? estimateFeeBtc(liveRates[priorityOf(choice)]) : feeOptions[choice].fee);
+  const rateFor = (choice: FeeChoice) => (liveRates ? `${liveRates[priorityOf(choice)]} sat/vB (live)` : feeOptions[choice].rate);
+
   const numericAmount = Number(amount);
-  const fee = isEth ? ETH_FEE_RESERVE : feeOptions[feeChoice].fee;
+  const fee = isEth ? ETH_FEE_RESERVE : feeFor(feeChoice);
   const total = Number.isFinite(numericAmount) ? numericAmount + fee : fee;
   const amountUsd = Number.isFinite(numericAmount) ? numericAmount * btcPrice : 0;
   const feeUsd = fee * btcPrice;
@@ -187,10 +208,26 @@ export default function SendBitcoinScreen() {
     resetDraft();
   };
 
+  const [scannerOpen, setScannerOpen] = useState(false);
   const scanPreviewAddress = () => {
-    setFeedback('QR scanning requires the connected device camera. No preview address was inserted.');
-    setDraftStatus('idle');
-    setReviewOpen(false);
+    if (!canSend) {
+      setFeedback('QR scanning is available in the phone app.');
+      return;
+    }
+    resetDraft();
+    setScannerOpen(true);
+  };
+  const onScanned = (text: string) => {
+    setScannerOpen(false);
+    const parsed = parsePaymentUri(text);
+    if (!parsed) {
+      setDraftStatus('failed');
+      setFeedback('That QR code does not contain a payment address.');
+      return;
+    }
+    setRecipient(parsed.address);
+    if (parsed.amount) setAmount(parsed.amount);
+    setFeedback('Address scanned. Check it carefully before you review.');
   };
 
   const useMaximum = () => {
@@ -241,6 +278,7 @@ export default function SendBitcoinScreen() {
         networkFee: formatted.fee,
         chainId: isEth ? 'evm-sepolia' : network === 'Bitcoin Testnet' ? 'bitcoin-testnet' : 'bitcoin-mainnet',
         intent: 'send',
+        feePriority: priorityOf(feeChoice),
         requiresUserApproval: true,
         createdBy: 'nomad_overlay',
       });
@@ -276,6 +314,7 @@ export default function SendBitcoinScreen() {
         networkFee: formatted.fee,
         chainId: isEth ? 'evm-sepolia' : network === 'Bitcoin Testnet' ? 'bitcoin-testnet' : 'bitcoin-mainnet',
         intent: 'send',
+        feePriority: priorityOf(feeChoice),
         requiresUserApproval: true,
         createdBy: 'nomad_overlay',
       });
@@ -325,6 +364,7 @@ export default function SendBitcoinScreen() {
       </View>
 
       {walletError ? <Text style={styles.error}>{walletError}</Text> : null}
+      <QrScannerModal visible={scannerOpen} onClose={() => setScannerOpen(false)} onScanned={onScanned} />
 
       {hasEth ? (
         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
@@ -498,7 +538,7 @@ export default function SendBitcoinScreen() {
           <View style={[styles.lightningIcon, compact && styles.lightningIconCompact]}><Lightning size={compact ? 18 : 25} /></View>
           <View style={[styles.choiceCopy, compact && styles.choiceCopyCompact]}>
             <Text style={[styles.choiceTitle, compact && styles.choiceTitleCompact]}>{feeChoice} ({feeOptions[feeChoice].speed})</Text>
-            <Text style={[styles.choiceSub, compact && styles.choiceSubCompact]}>{feeOptions[feeChoice].rate}</Text>
+            <Text style={[styles.choiceSub, compact && styles.choiceSubCompact]}>{rateFor(feeChoice)}</Text>
           </View>
           <View style={[styles.feeTrailing, compact && styles.feeTrailingCompact]}>
             <Text style={[styles.feeValue, compact && styles.feeValueCompact]}>{formatted.fee} {unit}</Text>
@@ -520,7 +560,7 @@ export default function SendBitcoinScreen() {
                   style={[styles.menuChoice, feeChoice === choice && styles.menuChoiceActive]}
                 >
                   <Text style={styles.menuChoiceTitle}>{choice} • {option.speed}</Text>
-                  <Text style={styles.menuChoiceSub}>{option.rate} • {option.fee.toFixed(6)} BTC • ${formatUsd(option.fee * btcPrice)}</Text>
+                  <Text style={styles.menuChoiceSub}>{rateFor(choice)} • {feeFor(choice).toFixed(6)} BTC • ${formatUsd(feeFor(choice) * btcPrice)}</Text>
                   <Text style={[styles.menuChoiceCheck, feeChoice === choice && { color: C.green }]}>{feeChoice === choice ? '✓' : '○'}</Text>
                 </Pressable>
               );

@@ -13,6 +13,7 @@
 import { JsonRpcProvider } from "ethers";
 import type { NomadTransactionHistoryItem } from "../../mobile/nomad/adapters/walletAdapter";
 import { buildHistory, type EsploraTx } from "./esploraHistory";
+import { pickFeeRate, type FeePriority } from "./feeRates";
 import { DEFAULT_SEPOLIA_HISTORY_URL, buildEvmHistory } from "./blockscoutHistory";
 import type { BitcoinProvider, BitcoinUtxo, EvmChainProvider } from "./types";
 import { SEPOLIA_CHAIN_ID } from "./types";
@@ -90,10 +91,9 @@ export function createEsploraProvider(
       return list.map((u) => ({ txid: u.txid, vout: u.vout, value: BigInt(u.value) }));
     },
 
-    async getFeeRateSatPerVb() {
+    async getFeeRateSatPerVb(priority: FeePriority = "standard") {
       const est = JSON.parse(await request(fetchFn, `${base}/fee-estimates`)) as Record<string, number>;
-      const rate = est["3"] ?? est["6"] ?? est["12"] ?? est["1"];
-      return typeof rate === "number" && rate > 0 ? Math.max(1, Math.ceil(rate)) : 2;
+      return pickFeeRate(est, priority);
     },
 
     async broadcast(rawHex) {
