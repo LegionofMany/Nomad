@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 
 import { useAppState } from '../state/appState';
+import { eraseWalletWithConfirmation } from '../services/eraseWallet';
 import { formatApproxDuration } from '../../src/security/windowPolicy';
 import { C, NomadPage, Panel, RoundIcon, useNomadLayout } from '../ui/NomadShell';
 
@@ -143,7 +144,7 @@ export default function ClockUnlockScreen() {
 
       <Panel style={styles.securityPanel}><RoundIcon symbol="◇" color={C.green} size={45} /><View style={styles.securityCopy}><Text style={styles.securityTitle}>Protected owner access</Text><Text style={styles.securityText}>Unlock requires the wallet password, full HH:MM:SS Time Key and an open daily window. Repeated incorrect attempts can trigger recovery.</Text></View><Pressable onPress={() => navigation.navigate('TimeClockAccess')}><Text style={styles.recoveryLink}>View Clock  ›</Text></Pressable></Panel>
 
-      <Pressable onPress={async () => { await resetDemo(); setMessage('Local preview state reset.'); navigation.navigate('Lock'); }} style={styles.reset}><Text style={styles.resetText}>Reset local preview state</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Erase wallet from this phone" onPress={async () => { if (await eraseWalletWithConfirmation(resetDemo)) { setMessage('The wallet was erased from this phone.'); navigation.navigate('Lock'); } }} style={styles.reset}><Text style={styles.resetText}>Erase wallet from this phone</Text></Pressable>
     </NomadPage>
   );
 }
@@ -189,5 +190,5 @@ const styles = StyleSheet.create({
   securityText: { color: C.muted, fontSize: 8, lineHeight: 13, marginTop: 4 },
   recoveryLink: { color: C.green, fontSize: 9, fontWeight: '900', marginLeft: 8 },
   reset: { alignSelf: 'center', padding: 14 },
-  resetText: { color: C.muted, fontSize: 8 },
+  resetText: { color: C.muted, fontSize: 12 },
 });

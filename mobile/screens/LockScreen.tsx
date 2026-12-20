@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 
 import { useAppState } from '../state/appState';
+import { eraseWalletWithConfirmation } from '../services/eraseWallet';
 import { C, NomadPage, Panel, RoundIcon, useNomadLayout } from '../ui/NomadShell';
 
 export default function LockScreen() {
@@ -142,7 +143,7 @@ export default function LockScreen() {
 
       <Panel style={styles.securityPanel}><RoundIcon symbol="◇" color={C.green} size={45} /><View style={styles.securityCopy}><Text style={styles.securityTitle}>Owner-controlled security</Text><Text style={styles.securityText}>Nomad does not display recovery secrets on this entry screen. Backup and recovery setup continue inside protected wallet flows.</Text></View></Panel>
 
-      <Pressable onPress={async () => { await resetDemo(); setMessage('Local preview state reset.'); }} style={styles.reset}><Text style={styles.resetText}>Reset local preview state</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Erase wallet from this phone" onPress={async () => { if (await eraseWalletWithConfirmation(resetDemo)) setMessage('The wallet was erased from this phone.'); }} style={styles.reset}><Text style={styles.resetText}>Erase wallet from this phone</Text></Pressable>
     </NomadPage>
   );
 }
@@ -184,5 +185,5 @@ const styles = StyleSheet.create({
   securityTitle: { color: '#fff', fontSize: 12, fontWeight: '900' },
   securityText: { color: C.muted, fontSize: 9, lineHeight: 14, marginTop: 4 },
   reset: { alignSelf: 'center', padding: 14 },
-  resetText: { color: C.muted, fontSize: 9 },
+  resetText: { color: C.muted, fontSize: 12 },
 });
