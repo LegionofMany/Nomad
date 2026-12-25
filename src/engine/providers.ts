@@ -18,8 +18,9 @@ import { pickFeeRate, type FeePriority } from "./feeRates";
 import { DEFAULT_SEPOLIA_HISTORY_URL, SEPOLIA_HISTORY_OPTIONS, buildEvmHistory } from "./blockscoutHistory";
 import type { HistoryOptions } from "./blockscoutHistory";
 import type { ExtraEvmChain } from "./chains";
-import type { BitcoinProvider, BitcoinUtxo, EvmChainProvider, XrpProvider } from "./types";
+import type { BitcoinProvider, BitcoinUtxo, EvmChainProvider, TronProvider, XrpProvider } from "./types";
 import { buildXrpHistory } from "./xrpHistory";
+import { buildTronHistory } from "./tronHistory";
 import { SEPOLIA_CHAIN_ID } from "./types";
 import { NomadEngineError } from "./errors";
 
@@ -229,6 +230,81 @@ export function createXrpProvider(rpcUrl: string = DEFAULT_XRP_TESTNET_RPC_URL, 
         throw fail("XRP history is unavailable right now.");
       }
       return buildXrpHistory(Array.isArray(r.transactions) ? r.transactions : [], address, new Date().toISOString());
+    },
+  };
+}
+
+export const DEFAULT_TRON_NILE_API_URL = "https://nile.trongrid.io";
+
+/** The Tron Nile test network over its public HTTP API. Only the public address and signed payments leave the phone. */
+export function createTronProvider(apiUrl: string = DEFAULT_TRON_NILE_API_URL, fetchFn: FetchLike = (globalThis as any).fetch): TronProvider {
+  if (!/^https:\/\//.test(apiUrl)) throw new Error("Tron API URL must use https");
+  const base = apiUrl.replace(/\/+$/, "");
+  const fail = (msg: string) => new NomadEngineError("missing_provider", msg, true);
+
+  async function send(path: string, init?: { method?: string; body?: string; headers?: Record<string, string> }): Promise<any> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let text: string;
+    try {
+      const res = await Promise.race([
+        fetchFn(base + path, { ...init, headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}) } }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), REQUEST_TIMEOUT_MS);
+        }),
+      ]);
+      text = await res.text();
+      if (!res.ok) throw fail(`The Tron test network returned an error (${res.status}).`);
+    } catch (e) {
+      if (e instanceof NomadEngineError) throw e;
+      throw fail("Could not reach the Tron test network. Check your connection and try again.");
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw fail("The Tron test network sent an answer that could not be read.");
+    }
+  }
+  const post = (path: string, body: unknown) => send(path, { method: "POST", body: JSON.stringify(body) });
+  // The network writes its reason either as plain text or as hex text.
+  const readable = (message: unknown) => {
+    if (typeof message !== "string") return "";
+    const plain = /^([0-9a-f]{2})+$/i.test(message)
+      ? (message.match(/../g) as string[]).map((h) => parseInt(h, 16)).map((c) => String.fromCharCode(c)).join("")
+      : message;
+    return plain.replace(/[^\x20-\x7e]/g, "").slice(0, 120);
+  };
+
+  return {
+    async getAccount(address) {
+      const j = await post("/wallet/getaccount", { address, visible: true });
+      if (!j || typeof j.address !== "string") return null; // an account that has never been used comes back empty
+      const balance = j.balance === undefined ? 0 : j.balance;
+      if (!Number.isSafeInteger(balance) || balance < 0) throw fail("The Tron test network sent account data that could not be read.");
+      return { balanceSun: BigInt(balance) };
+    },
+    async getBlockRef() {
+      const j = await post("/wallet/getnowblock", {});
+      const header = j?.block_header?.raw_data;
+      if (typeof j?.blockID !== "string" || !Number.isSafeInteger(header?.number) || !Number.isSafeInteger(header?.timestamp)) {
+        throw fail("The Tron test network did not return a block.");
+      }
+      return { number: header.number, blockId: j.blockID, timestamp: header.timestamp };
+    },
+    async broadcast(signedHex) {
+      const j = await post("/wallet/broadcasthex", { transaction: signedHex });
+      if (j?.result !== true) {
+        const why = readable(j?.message);
+        throw fail(`The Tron test network did not accept the payment (${String(j?.code ?? "error")}${why ? ": " + why : ""}).`);
+      }
+      if (typeof j.txid !== "string") throw fail("The Tron test network accepted the payment but did not return its ID.");
+      return j.txid.toLowerCase();
+    },
+    async getHistory(address) {
+      const j = await send(`/v1/accounts/${address}/transactions?limit=30&only_confirmed=false`);
+      if (!Array.isArray(j?.data)) throw fail("Tron history is unavailable right now.");
+      return buildTronHistory(j.data, address, new Date().toISOString());
     },
   };
 }

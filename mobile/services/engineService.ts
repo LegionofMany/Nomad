@@ -10,7 +10,7 @@
 
 import { Platform } from "react-native";
 
-import { EXTRA_EVM_CHAINS, NomadWalletEngine, createEsploraProvider, createExtraEvmProvider, createSepoliaProvider, createXrpProvider } from "../../src/engine";
+import { EXTRA_EVM_CHAINS, NomadWalletEngine, createEsploraProvider, createExtraEvmProvider, createSepoliaProvider, createTronProvider, createXrpProvider } from "../../src/engine";
 import type { SessionAuthority } from "../../src/engine";
 import { createClonedWalletAdapter } from "../nomad/adapters/clonedWalletAdapterTemplate";
 import type { NomadOverlayAdapters } from "../nomad/adapters/walletAdapter";
@@ -70,6 +70,8 @@ function buildEngine(): NomadWalletEngine {
     evmChains: buildExtraChains(),
     // XRP Ledger test network: public address, no key. A build can use its own with EXPO_PUBLIC_NOMAD_XRP_RPC_URL.
     xrp: createXrpProvider(process.env.EXPO_PUBLIC_NOMAD_XRP_RPC_URL || undefined),
+    // Tron Nile test network: public address, no key. A build can use its own with EXPO_PUBLIC_NOMAD_TRON_API_URL.
+    tron: createTronProvider(process.env.EXPO_PUBLIC_NOMAD_TRON_API_URL || undefined),
     evm: sepoliaRpc ? createSepoliaProvider(sepoliaRpc, process.env.EXPO_PUBLIC_NOMAD_SEPOLIA_HISTORY_URL || undefined) : undefined,
   });
 }

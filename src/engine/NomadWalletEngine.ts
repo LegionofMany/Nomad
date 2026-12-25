@@ -35,7 +35,9 @@ import { SEPOLIA_TOKENS, findSepoliaToken, formatTokenAmount, parseTokenAmount }
 import type { EvmTransferPlan } from "./evm";
 import { NomadEngineError, invalid, locked, noProvider, toFailure } from "./errors";
 import { assertBitcoinTestnetAddress, assertEvmAddress, parseBtcAmountToSats, parseEthAmountToWei } from "./validate";
-import { BITCOIN_TESTNET_ID, EVM_SEPOLIA_ID, XRP_TESTNET_ID } from "./types";
+import { BITCOIN_TESTNET_ID, EVM_SEPOLIA_ID, TRON_TESTNET_ID, XRP_TESTNET_ID } from "./types";
+import { deriveTronKey, formatSun, parseTrxToSun, planTronPayment, signTronPayment } from "./tron";
+import type { TronPaymentPlan } from "./tron";
 import { deriveXrpKey, formatDrops, parseXrpToDrops, planXrpPayment, signXrpPayment } from "./xrp";
 import type { XrpPaymentPlan } from "./xrp";
 import { EXTRA_EVM_CHAINS, findExtraChain, findExtraChainBySymbol } from "./chains";
@@ -47,6 +49,7 @@ import type { EngineChainId, EngineConfig, TransactionReview, WalletChainId } fr
 
 const BTC_SYMBOLS = ["BTC", "TBTC"];
 const XRP_SYMBOLS = ["TXRP", "XRP"];
+const TRON_SYMBOLS = ["TTRX", "TRX"];
 const EVM_SYMBOLS = ["ETH", "SEPOLIAETH", ...SEPOLIA_TOKENS.map((t) => t.symbol.toUpperCase())];
 
 /** The only structured messages Nomad Connect may sign (a marketplace purchase). */
@@ -56,13 +59,15 @@ const MAX_PENDING = 20;
 type Prepared =
   | { chainId: typeof BITCOIN_TESTNET_ID; review: TransactionReview; btc: BitcoinSendPlan; replacement?: boolean }
   | { chainId: typeof XRP_TESTNET_ID; review: TransactionReview; xrp: XrpPaymentPlan; replacement?: boolean }
-  | { chainId: Exclude<WalletChainId, typeof BITCOIN_TESTNET_ID | typeof XRP_TESTNET_ID>; review: TransactionReview; evm: EvmTransferPlan; replacement?: boolean };
+  | { chainId: typeof TRON_TESTNET_ID; review: TransactionReview; tron: TronPaymentPlan; replacement?: boolean }
+  | { chainId: Exclude<WalletChainId, typeof BITCOIN_TESTNET_ID | typeof XRP_TESTNET_ID | typeof TRON_TESTNET_ID>; review: TransactionReview; evm: EvmTransferPlan; replacement?: boolean };
 
 interface Addresses {
   btcReceive: string;
   btcChange: string;
   evm: string;
   xrp: string;
+  tron: string;
 }
 
 const accountIdFor = (chainId: WalletChainId) => `${chainId}-0`;
@@ -110,6 +115,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       { id: EVM_SEPOLIA_ID, name: "Ethereum Sepolia", family: "evm", nativeAsset: "SepoliaETH", testnet: true },
       ...this.configuredExtras().map((c) => ({ id: c.id, name: c.name, family: "evm" as const, nativeAsset: c.nativeSymbol, testnet: true })),
       ...(this.cfg.xrp ? [{ id: XRP_TESTNET_ID, name: "XRP Testnet", family: "xrpl" as const, nativeAsset: "tXRP", testnet: true }] : []),
+      ...(this.cfg.tron ? [{ id: TRON_TESTNET_ID, name: "Tron Nile Testnet", family: "other" as const, nativeAsset: "tTRX", testnet: true }] : []),
     ];
   }
 
@@ -145,13 +151,16 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     if (this.cfg.xrp) {
       accounts.push({ id: accountIdFor(XRP_TESTNET_ID), label: "XRP Testnet", address: a.xrp, assetSymbol: "tXRP", chainId: XRP_TESTNET_ID, derivationPath: "m/44'/144'/0'/0/0" });
     }
+    if (this.cfg.tron) {
+      accounts.push({ id: accountIdFor(TRON_TESTNET_ID), label: "Tron Nile Testnet", address: a.tron, assetSymbol: "tTRX", chainId: TRON_TESTNET_ID, derivationPath: "m/44'/195'/0'/0/0" });
+    }
     return accounts;
   }
 
   async getAssets(): Promise<NomadAsset[]> {
     const { bitcoin, evm } = this.cfg;
     const extras = this.configuredExtras();
-    if (!bitcoin && !evm && extras.length === 0 && !this.cfg.xrp) throw noProvider("blockchain");
+    if (!bitcoin && !evm && extras.length === 0 && !this.cfg.xrp && !this.cfg.tron) throw noProvider("blockchain");
     const a = await this.loadAddresses();
     const assets: NomadAsset[] = [];
 
@@ -234,6 +243,22 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
         // XRP being unreachable must not hide the other networks
       }
     }
+    if (this.cfg.tron) {
+      try {
+        const info = await this.cfg.tron.getAccount(a.tron);
+        assets.push({
+          symbol: "tTRX",
+          name: "Tron Nile Testnet",
+          balance: formatSun(info?.balanceSun ?? 0n),
+          fiatValueUsd: "0.00",
+          network: "Tron Nile Testnet",
+          chainId: TRON_TESTNET_ID,
+          accountId: accountIdFor(TRON_TESTNET_ID),
+        });
+      } catch {
+        // Tron being unreachable must not hide the other networks
+      }
+    }
     return assets;
   }
 
@@ -247,7 +272,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     const chain = this.resolveChain(assetSymbol, chainId);
     if (accountId && accountId !== accountIdFor(chain)) throw invalid("That account does not exist on this network.");
     const a = await this.loadAddresses();
-    return chain === BITCOIN_TESTNET_ID ? a.btcReceive : chain === XRP_TESTNET_ID ? a.xrp : a.evm;
+    return chain === BITCOIN_TESTNET_ID ? a.btcReceive : chain === XRP_TESTNET_ID ? a.xrp : chain === TRON_TESTNET_ID ? a.tron : a.evm;
   }
 
   // ---- transactions ----------------------------------------------------
@@ -299,6 +324,13 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       });
       this.pending.set(txid, { chainId: BITCOIN_TESTNET_ID, raw: rawHex });
       return { status: "signed", txHash: txid, rawTransaction: rawHex };
+    }
+
+    if (prepared.chainId === TRON_TESTNET_ID) {
+      const tronPlan = prepared.tron;
+      const { signedHex, txId } = await this.withSeed((seed) => signTronPayment(tronPlan, deriveTronKey(seed, 0).privateKey));
+      this.pending.set(txId, { chainId: TRON_TESTNET_ID, raw: signedHex });
+      return { status: "signed", txHash: txId, rawTransaction: signedHex };
     }
 
     if (prepared.chainId === XRP_TESTNET_ID) {
@@ -397,7 +429,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       throw invalid("This wallet only sends transactions it has just signed. Create and approve the transaction again.");
     }
     const extra = findExtraChain(entry.chainId);
-    const provider = entry.chainId === BITCOIN_TESTNET_ID ? this.cfg.bitcoin : entry.chainId === XRP_TESTNET_ID ? this.cfg.xrp : extra ? this.cfg.evmChains?.[extra.id] : this.cfg.evm;
+    const provider = entry.chainId === BITCOIN_TESTNET_ID ? this.cfg.bitcoin : entry.chainId === XRP_TESTNET_ID ? this.cfg.xrp : entry.chainId === TRON_TESTNET_ID ? this.cfg.tron : extra ? this.cfg.evmChains?.[extra.id] : this.cfg.evm;
     if (!provider) throw noProvider("blockchain");
 
     try {
@@ -427,7 +459,8 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     const wantEvm = !accountId || accountId === accountIdFor(EVM_SEPOLIA_ID);
     const wantExtras = this.configuredExtras().filter((c) => !accountId || accountId === accountIdFor(c.id));
     const wantXrp = !!this.cfg.xrp && (!accountId || accountId === accountIdFor(XRP_TESTNET_ID));
-    if (!wantBtc && !wantEvm && wantExtras.length === 0 && !wantXrp) throw invalid("That account does not exist.");
+    const wantTron = !!this.cfg.tron && (!accountId || accountId === accountIdFor(TRON_TESTNET_ID));
+    if (!wantBtc && !wantEvm && wantExtras.length === 0 && !wantXrp && !wantTron) throw invalid("That account does not exist.");
     const a = await this.loadAddresses();
     const items: NomadTransactionHistoryItem[] = [];
 
@@ -470,6 +503,11 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       const x = this.cfg.xrp;
       if (x?.getHistory) await attempt(() => x.getHistory!(a.xrp));
       else if (explicit) throw noProvider("XRP transaction history");
+    }
+    if (wantTron) {
+      const t = this.cfg.tron;
+      if (t?.getHistory) await attempt(() => t.getHistory!(a.tron));
+      else if (explicit) throw noProvider("Tron transaction history");
     }
     // Only fail outright when nothing could be loaded at all.
     if (tried > 0 && worked === 0) throw firstError;
@@ -527,7 +565,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     this.addresses = await this.withSeed((seed) => {
       const receive = deriveBitcoinTestnetKey(seed, 0, false);
       const change = deriveBitcoinTestnetKey(seed, 0, true);
-      const result: Addresses = { btcReceive: receive.address, btcChange: change.address, evm: deriveEvmKey(seed, 0).address, xrp: deriveXrpKey(seed, 0).address };
+      const result: Addresses = { btcReceive: receive.address, btcChange: change.address, evm: deriveEvmKey(seed, 0).address, xrp: deriveXrpKey(seed, 0).address, tron: deriveTronKey(seed, 0).address };
       this.wipeKey(receive);
       this.wipeKey(change);
       return result;
@@ -538,7 +576,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
   private resolveChain(assetSymbol?: string, chainId?: string): WalletChainId {
     let chain: WalletChainId | null = null;
     if (chainId) {
-      if (chainId !== BITCOIN_TESTNET_ID && chainId !== EVM_SEPOLIA_ID && chainId !== XRP_TESTNET_ID && !findExtraChain(chainId)) {
+      if (chainId !== BITCOIN_TESTNET_ID && chainId !== EVM_SEPOLIA_ID && chainId !== XRP_TESTNET_ID && chainId !== TRON_TESTNET_ID && !findExtraChain(chainId)) {
         throw new NomadEngineError(
           "unsupported_chain",
           "This wallet is testnet-only. Only Bitcoin Testnet, Ethereum Sepolia and the other listed test networks are available.",
@@ -554,7 +592,9 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
         ? EVM_SEPOLIA_ID
         : XRP_SYMBOLS.includes(symbol)
           ? XRP_TESTNET_ID
-          : findExtraChainBySymbol(symbol)?.id ?? null;
+          : TRON_SYMBOLS.includes(symbol)
+            ? TRON_TESTNET_ID
+            : findExtraChainBySymbol(symbol)?.id ?? null;
     if (!chain && !bySymbol) throw new NomadEngineError("unsupported_chain", "That asset is not supported on the testnet wallet.", true);
     if (chain && bySymbol && chain !== bySymbol) throw invalid("The asset does not belong to the selected network.");
     return (chain ?? bySymbol) as WalletChainId;
@@ -647,6 +687,30 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
           feeEstimate: formatSats(plan.feeSats),
           feeAssetSymbol: "tBTC",
           memo: draft.memo,
+        },
+      };
+    }
+
+    if (chain === TRON_TESTNET_ID) {
+      const tron = this.cfg.tron;
+      if (!tron) throw noProvider("Tron");
+      if (this.cfg.pocket && (await this.cfg.pocket.load())) {
+        throw invalid("Tron payments are not covered by the Travel Pocket allowance yet, so they are blocked while a pocket is active.");
+      }
+      const amountSun = parseTrxToSun(draft.amount);
+      const tronPlan = await planTronPayment(tron, a.tron, draft.toAddress.trim(), amountSun);
+      return {
+        chainId: TRON_TESTNET_ID,
+        tron: tronPlan,
+        review: {
+          chainId: TRON_TESTNET_ID,
+          fromAddress: a.tron,
+          toAddress: tronPlan.to,
+          amount: formatSun(amountSun),
+          assetSymbol: "tTRX",
+          feeEstimate: formatSun(tronPlan.maxFeeSun),
+          feeAssetSymbol: "tTRX",
+          memo: "The network fee is often free. This is the most it can cost" + (tronPlan.maxFeeSun > 1_000_000n ? ", including about 1 TRX to create a new Tron account." : "."),
         },
       };
     }

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import type { NomadTransactionHistoryItem } from '../nomad/adapters/walletAdapter';
-import { DEFAULT_ESPLORA_TESTNET_URL, explorerTxUrl, extraExplorerTxUrl, sepoliaExplorerTxUrl, xrpExplorerTxUrl } from '../../src/engine';
+import { DEFAULT_ESPLORA_TESTNET_URL, explorerTxUrl, extraExplorerTxUrl, sepoliaExplorerTxUrl, tronExplorerTxUrl, xrpExplorerTxUrl } from '../../src/engine';
 import { activityTitle, amountSign, historyToCsv } from '../../src/engine/historyTools';
 import { C } from '../ui/NomadShell';
 
@@ -24,7 +24,7 @@ function ActivityRow({ item, onSpeedUp }: { item: NomadTransactionHistoryItem; o
   const color = item.status === 'failed' ? C.red : incoming ? C.green : '#fff';
   const isEvm = typeof item.chainId === 'string' && item.chainId.startsWith('evm-');
   const link = item.txHash
-    ? item.chainId === 'xrp-testnet' ? xrpExplorerTxUrl(item.txHash) : isEvm
+    ? item.chainId === 'tron-nile' ? tronExplorerTxUrl(item.txHash) : item.chainId === 'xrp-testnet' ? xrpExplorerTxUrl(item.txHash) : isEvm
       ? item.chainId === 'evm-sepolia' ? sepoliaExplorerTxUrl(item.txHash) : extraExplorerTxUrl(item.chainId as string, item.txHash)
       : explorerTxUrl(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL || DEFAULT_ESPLORA_TESTNET_URL, item.txHash)
     : null;

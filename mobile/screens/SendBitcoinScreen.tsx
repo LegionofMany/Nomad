@@ -8,7 +8,7 @@ import { BottomNav, C, NomadPage, Panel, useNomadLayout } from '../ui/NomadShell
 import { classifyAddress, isOwnAddress, shortenAddress, wrongNetworkWarning } from '../../src/engine/sendSafety';
 import { estimateFeeBtc, pickFeeRates, type FeePriority } from '../../src/engine/feeRates';
 import { parsePaymentUri } from '../../src/engine/paymentUri';
-import { DEFAULT_ESPLORA_TESTNET_URL, EXTRA_EVM_CHAINS, isXrpAddress } from '../../src/engine';
+import { DEFAULT_ESPLORA_TESTNET_URL, EXTRA_EVM_CHAINS, isTronAddress, isXrpAddress } from '../../src/engine';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { loadRecentRecipients, rememberRecipient } from '../services/recipientStore';
 
@@ -36,6 +36,8 @@ const ETH_FEE_RESERVE = 0.0005;
 /** An XRP account must always keep this much (the network's base reserve), and the fee is tiny. */
 const XRP_RESERVE = 1;
 const XRP_FEE_RESERVE = 0.00002;
+/** A Tron transfer is often free; this is the most the fee can be, kept aside so the payment cannot fail for it. */
+const TRON_FEE_RESERVE = 0.4;
 /** Coins that are the network's own coin (everything else on an Ethereum-style network is a token). */
 const NATIVE_EVM_SYMBOLS = new Set<string>(['SepoliaETH', ...EXTRA_EVM_CHAINS.map((c) => c.nativeSymbol)]);
 const isEvmChainId = (id: unknown): id is string => typeof id === 'string' && id.startsWith('evm-');
@@ -119,22 +121,23 @@ export default function SendBitcoinScreen() {
   const navigation = useNavigation<any>();
   const { compact } = useNomadLayout();
   const { assets, createTransaction, canSend, sendTransaction, getReceiveAddress, error: walletError } = useNomadWallet();
-  const [chain, setChain] = useState<'btc' | 'eth' | 'xrp'>('btc');
+  const [chain, setChain] = useState<'btc' | 'eth' | 'xrp' | 'tron'>('btc');
   const isEth = chain === 'eth';
   const isXrp = chain === 'xrp';
+  const isTron = chain === 'tron';
   const [destTag, setDestTag] = useState('');
   const [ethSymbol, setEthSymbol] = useState('SepoliaETH');
   const isToken = isEth && !NATIVE_EVM_SYMBOLS.has(ethSymbol);
   const coinUnit = ethSymbol === 'AmoyPOL' ? 'POL' : 'ETH';
-  const unit = isXrp ? 'XRP' : !isEth ? 'BTC' : isToken ? ethSymbol : coinUnit;
-  const feeUnit = isXrp ? 'XRP' : isEth ? (isToken ? 'ETH' : coinUnit) : 'BTC';
+  const unit = isTron ? 'TRX' : isXrp ? 'XRP' : !isEth ? 'BTC' : isToken ? ethSymbol : coinUnit;
+  const feeUnit = isTron ? 'TRX' : isXrp ? 'XRP' : isEth ? (isToken ? 'ETH' : coinUnit) : 'BTC';
   const [ownAddress, setOwnAddress] = useState('');
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     setOwnAddress('');
-    getReceiveAddress(isXrp ? 'tXRP' : isEth ? 'SepoliaETH' : 'BTC').then((a) => { if (!cancelled) setOwnAddress(a); }).catch(() => undefined);
+    getReceiveAddress(isTron ? 'tTRX' : isXrp ? 'tXRP' : isEth ? 'SepoliaETH' : 'BTC').then((a) => { if (!cancelled) setOwnAddress(a); }).catch(() => undefined);
     loadRecentRecipients().then((list) => {
       if (cancelled) return;
       setSavedAddresses(list.map((r) => ({
@@ -144,7 +147,7 @@ export default function SendBitcoinScreen() {
       })));
     });
     return () => { cancelled = true; };
-  }, [getReceiveAddress, isEth, isXrp]);
+  }, [getReceiveAddress, isEth, isXrp, isTron]);
   const { security } = useNomadSecurity();
 
   const [recipient, setRecipient] = useState('');
@@ -165,23 +168,25 @@ export default function SendBitcoinScreen() {
   const hasEth = evmAssets.length > 0 && canSend;
   const xrpAsset = assets.find((asset) => asset.chainId === 'xrp-testnet');
   const hasXrp = Boolean(xrpAsset) && canSend;
+  const tronAsset = assets.find((asset) => asset.chainId === 'tron-nile');
+  const hasTron = Boolean(tronAsset) && canSend;
   const selectedEthAsset = evmAssets.find((asset) => asset.symbol === ethSymbol);
   const evmChainId = selectedEthAsset?.chainId ?? 'evm-sepolia';
   const evmNetworkName = selectedEthAsset?.network ?? 'Ethereum Sepolia';
   const ethFeeBalance = parseNumber(ethAsset?.balance);
   // With a real engine connected, never fall back to the demo balance.
-  const availableBtc = isXrp ? Math.max(0, parseNumber(xrpAsset?.balance) - XRP_RESERVE) : isEth ? parseNumber(selectedEthAsset?.balance) : btcAsset ? parseNumber(btcAsset.balance) : canSend ? 0 : FALLBACK_BTC_BALANCE;
+  const availableBtc = isTron ? parseNumber(tronAsset?.balance) : isXrp ? Math.max(0, parseNumber(xrpAsset?.balance) - XRP_RESERVE) : isEth ? parseNumber(selectedEthAsset?.balance) : btcAsset ? parseNumber(btcAsset.balance) : canSend ? 0 : FALLBACK_BTC_BALANCE;
   const fiatValue = parseNumber(btcAsset?.fiatValueUsd);
   const derivedPrice = availableBtc > 0 && fiatValue > 0 ? fiatValue / availableBtc : FALLBACK_BTC_PRICE;
   // Test coins have no value, so no dollar price is shown for Sepolia ETH.
-  const btcPrice = isEth || isXrp ? 0 : Number.isFinite(derivedPrice) && derivedPrice > 0 ? derivedPrice : FALLBACK_BTC_PRICE;
-  const availableFiatLabel = isEth || isXrp ? '$0.00' : btcAsset?.fiatValueUsd || (canSend ? '$0.00' : '$22,123.10');
+  const btcPrice = isEth || isXrp || isTron ? 0 : Number.isFinite(derivedPrice) && derivedPrice > 0 ? derivedPrice : FALLBACK_BTC_PRICE;
+  const availableFiatLabel = isEth || isXrp || isTron ? '$0.00' : btcAsset?.fiatValueUsd || (canSend ? '$0.00' : '$22,123.10');
 
   // Live fee rates from the same Bitcoin service the wallet uses. If they cannot be loaded, the fixed
   // estimates below are shown instead; the wallet always asks the network again when it builds the payment.
   const [liveRates, setLiveRates] = useState<Record<FeePriority, number> | null>(null);
   useEffect(() => {
-    if (isEth || isXrp || !canSend) return undefined;
+    if (isEth || isXrp || isTron || !canSend) return undefined;
     let cancelled = false;
     const base = (process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL || DEFAULT_ESPLORA_TESTNET_URL).replace(/\/$/, '');
     fetch(`${base}/fee-estimates`)
@@ -189,13 +194,13 @@ export default function SendBitcoinScreen() {
       .then((est) => { if (!cancelled) setLiveRates(pickFeeRates(est as Record<string, number>)); })
       .catch(() => { if (!cancelled) setLiveRates(null); });
     return () => { cancelled = true; };
-  }, [isEth, isXrp, canSend]);
+  }, [isEth, isXrp, isTron, canSend]);
   const priorityOf = (choice: FeeChoice): FeePriority => choice.toLowerCase() as FeePriority;
   const feeFor = (choice: FeeChoice) => (liveRates ? estimateFeeBtc(liveRates[priorityOf(choice)]) : feeOptions[choice].fee);
   const rateFor = (choice: FeeChoice) => (liveRates ? `${liveRates[priorityOf(choice)]} sat/vB (live)` : feeOptions[choice].rate);
 
   const numericAmount = Number(amount);
-  const fee = isXrp ? XRP_FEE_RESERVE : isEth ? ETH_FEE_RESERVE : feeFor(feeChoice);
+  const fee = isTron ? TRON_FEE_RESERVE : isXrp ? XRP_FEE_RESERVE : isEth ? ETH_FEE_RESERVE : feeFor(feeChoice);
   // A token payment takes its fee in Sepolia ETH, so the fee is not added to the token amount.
   const feeOnTop = isToken ? 0 : fee;
   const total = Number.isFinite(numericAmount) ? numericAmount + feeOnTop : feeOnTop;
@@ -203,16 +208,16 @@ export default function SendBitcoinScreen() {
   const amountUsd = Number.isFinite(numericAmount) ? numericAmount * btcPrice : 0;
   const feeUsd = fee * btcPrice;
   const totalUsd = total * btcPrice;
-  const validRecipient = isXrp ? isXrpAddress(recipient.trim()) : isEth ? classifyAddress(recipient) === 'ethereum' : isBitcoinAddress(recipient, network);
+  const validRecipient = isTron ? isTronAddress(recipient.trim()) : isXrp ? isXrpAddress(recipient.trim()) : isEth ? classifyAddress(recipient) === 'ethereum' : isBitcoinAddress(recipient, network);
   const sendingToSelf = isOwnAddress(recipient, [ownAddress]);
-  const networkWarning = wrongNetworkWarning(recipient, isXrp ? 'xrp' : isEth ? 'ethereum' : network === 'Bitcoin Mainnet' ? 'bitcoin-mainnet' : 'bitcoin-test');
+  const networkWarning = wrongNetworkWarning(recipient, isTron ? 'tron' : isXrp ? 'xrp' : isEth ? 'ethereum' : network === 'Bitcoin Mainnet' ? 'bitcoin-mainnet' : 'bitcoin-test');
   const validAmount = Number.isFinite(numericAmount) && numericAmount > 0 && total <= availableBtc && !needsFeeCoin;
   const validTag = !isXrp || destTag.trim() === '' || /^\d{1,10}$/.test(destTag.trim());
   const canReview = validRecipient && !sendingToSelf && validAmount && validTag && security.status !== 'frozen';
 
   const visibleSaved = savedAddresses.filter((a) => {
     const kind = classifyAddress(a.value);
-    return isXrp ? kind === 'xrp' : isEth ? kind === 'ethereum' : kind !== 'ethereum' && kind !== 'xrp';
+    return isTron ? kind === 'tron' : isXrp ? kind === 'xrp' : isEth ? kind === 'ethereum' : kind !== 'ethereum' && kind !== 'xrp' && kind !== 'tron';
   });
 
   const formatted = useMemo(() => ({
@@ -272,7 +277,7 @@ export default function SendBitcoinScreen() {
     }
     if (!validRecipient) {
       setDraftStatus('failed');
-      setFeedback(networkWarning || (isXrp ? 'Enter a valid XRP address that starts with r.' : isEth ? 'Enter a valid Ethereum address that starts with 0x.' : `Enter a valid ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} Bitcoin address or Reqrium identity.`));
+      setFeedback(networkWarning || (isTron ? 'Enter a valid Tron address that starts with T.' : isXrp ? 'Enter a valid XRP address that starts with r.' : isEth ? 'Enter a valid Ethereum address that starts with 0x.' : `Enter a valid ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} Bitcoin address or Reqrium identity.`));
       return;
     }
     if (sendingToSelf) {
@@ -300,12 +305,12 @@ export default function SendBitcoinScreen() {
       setDraftStatus('creating');
       setFeedback('Creating a non-custodial wallet draft…');
       const result = await createTransaction({
-        fromAsset: isXrp ? 'tXRP' : isEth ? ethSymbol : 'BTC',
+        fromAsset: isTron ? 'tTRX' : isXrp ? 'tXRP' : isEth ? ethSymbol : 'BTC',
         memo: isXrp && destTag.trim() ? destTag.trim() : undefined,
         toAddress: recipient.trim(),
         amount: formatted.amount,
         networkFee: formatted.fee,
-        chainId: isXrp ? 'xrp-testnet' : isEth ? evmChainId : network === 'Bitcoin Testnet' ? 'bitcoin-testnet' : 'bitcoin-mainnet',
+        chainId: isTron ? 'tron-nile' : isXrp ? 'xrp-testnet' : isEth ? evmChainId : network === 'Bitcoin Testnet' ? 'bitcoin-testnet' : 'bitcoin-mainnet',
         intent: 'send',
         feePriority: priorityOf(feeChoice),
         requiresUserApproval: true,
@@ -337,12 +342,12 @@ export default function SendBitcoinScreen() {
       setDraftStatus('sending');
       setFeedback('Waiting for your approval in the wallet…');
       const result = await sendTransaction({
-        fromAsset: isXrp ? 'tXRP' : isEth ? ethSymbol : 'BTC',
+        fromAsset: isTron ? 'tTRX' : isXrp ? 'tXRP' : isEth ? ethSymbol : 'BTC',
         memo: isXrp && destTag.trim() ? destTag.trim() : undefined,
         toAddress: recipient.trim(),
         amount: formatted.amount,
         networkFee: formatted.fee,
-        chainId: isXrp ? 'xrp-testnet' : isEth ? evmChainId : network === 'Bitcoin Testnet' ? 'bitcoin-testnet' : 'bitcoin-mainnet',
+        chainId: isTron ? 'tron-nile' : isXrp ? 'xrp-testnet' : isEth ? evmChainId : network === 'Bitcoin Testnet' ? 'bitcoin-testnet' : 'bitcoin-mainnet',
         intent: 'send',
         feePriority: priorityOf(feeChoice),
         requiresUserApproval: true,
@@ -376,8 +381,8 @@ export default function SendBitcoinScreen() {
           <BackArrow size={compact ? 22 : 30} />
         </Pressable>
         <View style={styles.headerCopy}>
-          <Text style={[styles.title, compact && styles.titleCompact]}>{isXrp ? 'Send test XRP' : isEth ? `Send ${isToken ? unit : selectedEthAsset?.name ?? 'Sepolia Ether'}` : 'Send Bitcoin'}</Text>
-          <Text style={[styles.subtitle, compact && styles.subtitleCompact]}>{isXrp ? 'Send test XRP on the XRP Ledger test network' : isEth ? `Send test ${isToken ? unit : coinUnit === 'POL' ? 'POL' : 'ether'} on ${evmNetworkName}` : 'Send BTC securely to any address'}</Text>
+          <Text style={[styles.title, compact && styles.titleCompact]}>{isTron ? 'Send test TRX' : isXrp ? 'Send test XRP' : isEth ? `Send ${isToken ? unit : selectedEthAsset?.name ?? 'Sepolia Ether'}` : 'Send Bitcoin'}</Text>
+          <Text style={[styles.subtitle, compact && styles.subtitleCompact]}>{isTron ? 'Send test TRX on the Tron Nile test network' : isXrp ? 'Send test XRP on the XRP Ledger test network' : isEth ? `Send test ${isToken ? unit : coinUnit === 'POL' ? 'POL' : 'ether'} on ${evmNetworkName}` : 'Send BTC securely to any address'}</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -396,15 +401,15 @@ export default function SendBitcoinScreen() {
       {walletError ? <Text style={styles.error}>{walletError}</Text> : null}
       <QrScannerModal visible={scannerOpen} onClose={() => setScannerOpen(false)} onScanned={onScanned} />
 
-      {hasEth || hasXrp ? (
-        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
-          {([['btc', 'Bitcoin Testnet'], ...(hasEth ? [['eth', 'Ethereum Sepolia']] : []), ...(hasXrp ? [['xrp', 'XRP Testnet']] : [])] as [('btc' | 'eth' | 'xrp'), string][]).map(([key, label]) => (
+      {hasEth || hasXrp || hasTron ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+          {([['btc', 'Bitcoin Testnet'], ...(hasEth ? [['eth', 'Ethereum Sepolia']] : []), ...(hasXrp ? [['xrp', 'XRP Testnet']] : []), ...(hasTron ? [['tron', 'Tron Nile']] : [])] as [('btc' | 'eth' | 'xrp' | 'tron'), string][]).map(([key, label]) => (
             <Pressable
               key={key}
               accessibilityRole="button"
               accessibilityLabel={`Send on ${label}`}
               onPress={() => { setChain(key); setDestTag(''); if (key === 'eth' && !evmAssets.some((a) => a.symbol === ethSymbol) && evmAssets[0]) setEthSymbol(evmAssets[0].symbol); setRecipient(''); resetDraft(); }}
-              style={{ flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 14, borderWidth: 1, borderColor: chain === key ? C.green : C.border }}
+              style={{ flexGrow: 1, flexBasis: '45%', alignItems: 'center', paddingVertical: 12, borderRadius: 14, borderWidth: 1, borderColor: chain === key ? C.green : C.border }}
             >
               <Text style={{ color: chain === key ? C.green : '#fff', fontWeight: '800', fontSize: compact ? 12 : 15 }}>{label}</Text>
             </Pressable>
@@ -432,10 +437,10 @@ export default function SendBitcoinScreen() {
         <StepTitle number={1} title="Recipient" compact={compact} />
         <View style={[styles.recipientBox, compact && styles.recipientBoxCompact]}>
           <TextInput
-            accessibilityLabel={isXrp ? 'XRP recipient' : isEth ? 'Ethereum recipient' : 'Bitcoin recipient'}
+            accessibilityLabel={isTron ? 'Tron recipient' : isXrp ? 'XRP recipient' : isEth ? 'Ethereum recipient' : 'Bitcoin recipient'}
             value={recipient}
             onChangeText={(value) => { setRecipient(value); resetDraft(); }}
-            placeholder={isXrp ? 'XRP address (r…)' : isEth ? 'Ethereum address (0x…)' : 'Bitcoin address or Reqrium name'}
+            placeholder={isTron ? 'Tron address (T…)' : isXrp ? 'XRP address (r…)' : isEth ? 'Ethereum address (0x…)' : 'Bitcoin address or Reqrium name'}
             placeholderTextColor="#74869d"
             autoCapitalize="none"
             autoCorrect={false}
@@ -484,7 +489,7 @@ export default function SendBitcoinScreen() {
               ? OWN_ADDRESS_MESSAGE
               : validRecipient
                 ? 'Recipient format accepted for review.'
-                : networkWarning || (isXrp ? 'This is not a valid XRP address. It should start with r.' : isEth ? 'This is not a valid Ethereum address. It should start with 0x and have 42 characters.' : `This does not match the selected ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} format.`)}
+                : networkWarning || (isTron ? 'This is not a valid Tron address. It should start with T.' : isXrp ? 'This is not a valid XRP address. It should start with r.' : isEth ? 'This is not a valid Ethereum address. It should start with 0x and have 42 characters.' : `This does not match the selected ${network === 'Bitcoin Mainnet' ? 'mainnet' : 'testnet'} format.`)}
           </Text>
         ) : null}
 
@@ -550,11 +555,11 @@ export default function SendBitcoinScreen() {
         {!validAmount && amount ? <Text style={styles.warning}>{needsFeeCoin ? 'You need a little Sepolia ETH in this wallet to pay the network fee for a token payment.' : 'Amount plus fee must remain within the available balance.'}</Text> : null}
       </Panel>
 
-      {isEth || isXrp ? (
+      {isEth || isXrp || isTron ? (
         <Panel style={[styles.sectionPanel, compact && styles.sectionPanelCompact]}>
           <StepTitle number={3} title="Network and fee" compact={compact} />
-          <Text style={styles.choiceTitle}>{isXrp ? 'XRP Ledger Testnet (test network)' : `${evmNetworkName} (test network)`}</Text>
-          <Text style={styles.choiceSub}>The network fee is worked out when you review. About {ETH_FEE_RESERVE} {feeUnit} is kept aside for it. Your wallet shows the exact fee before you approve.</Text>
+          <Text style={styles.choiceTitle}>{isTron ? 'Tron Nile (test network)' : isXrp ? 'XRP Ledger Testnet (test network)' : `${evmNetworkName} (test network)`}</Text>
+          <Text style={styles.choiceSub}>The network fee is worked out when you review. About {isTron ? TRON_FEE_RESERVE : isXrp ? XRP_FEE_RESERVE : ETH_FEE_RESERVE} {feeUnit} is kept aside for it. Your wallet shows the exact fee before you approve.</Text>
         </Panel>
       ) : (
       <>
@@ -668,7 +673,7 @@ export default function SendBitcoinScreen() {
             <Pressable accessibilityRole="button" accessibilityLabel="Close transaction review" onPress={() => setReviewOpen(false)}><Text style={styles.close}>×</Text></Pressable>
           </View>
           <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Recipient</Text><Text numberOfLines={2} style={styles.reviewDetailValue}>{recipient}</Text></View>
-          <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Network</Text><Text style={styles.reviewDetailValue}>{isXrp ? 'XRP Testnet' : isEth ? evmNetworkName : network}</Text></View>
+          <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Network</Text><Text style={styles.reviewDetailValue}>{isTron ? 'Tron Nile Testnet' : isXrp ? 'XRP Testnet' : isEth ? evmNetworkName : network}</Text></View>
           <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Amount</Text><Text style={styles.reviewDetailValue}>{formatted.amount} {unit}</Text></View>
           <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Fee</Text><Text style={styles.reviewDetailValue}>{formatted.fee} {feeUnit}</Text></View>
           <View style={[styles.reviewDetail, styles.reviewTotalRow]}><Text style={styles.reviewTotalLabel}>Total</Text><Text style={styles.reviewTotalValue}>{formatted.total} {unit}</Text></View>

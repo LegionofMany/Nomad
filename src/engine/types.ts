@@ -18,7 +18,8 @@ export type EngineChainId = typeof BITCOIN_TESTNET_ID | typeof EVM_SEPOLIA_ID;
 export type ExtraEvmChainId = "evm-base-sepolia" | "evm-arbitrum-sepolia" | "evm-optimism-sepolia" | "evm-polygon-amoy";
 /** Every network the wallet can send on. Travel Pocket limits only cover EngineChainId networks. */
 export const XRP_TESTNET_ID = "xrp-testnet";
-export type WalletChainId = EngineChainId | ExtraEvmChainId | typeof XRP_TESTNET_ID;
+export const TRON_TESTNET_ID = "tron-nile";
+export type WalletChainId = EngineChainId | ExtraEvmChainId | typeof XRP_TESTNET_ID | typeof TRON_TESTNET_ID;
 
 /**
  * Where the seed lives. The engine NEVER stores the seed: it asks for a fresh
@@ -109,6 +110,17 @@ export interface XrpProvider {
   getHistory?(address: string): Promise<NomadTransactionHistoryItem[]>;
 }
 
+/** What the engine needs from the Tron Nile test network. */
+export interface TronProvider {
+  /** The account's balance, or null if the account has never been used. */
+  getAccount(address: string): Promise<{ balanceSun: bigint } | null>;
+  /** A recent block, which every payment is tied to. */
+  getBlockRef(): Promise<{ number: number; blockId: string; timestamp: number }>;
+  /** Submits a signed payment (hex) and returns its id. Throws if the network refuses it. */
+  broadcast(signedHex: string): Promise<string>;
+  getHistory?(address: string): Promise<NomadTransactionHistoryItem[]>;
+}
+
 export interface EngineConfig {
   session: SessionAuthority;
   approval: ApprovalGate;
@@ -118,6 +130,8 @@ export interface EngineConfig {
   evmChains?: Partial<Record<ExtraEvmChainId, EvmChainProvider>>;
   /** The XRP Ledger test network. Without it, XRP is simply not offered. */
   xrp?: XrpProvider;
+  /** The Tron Nile test network. Without it, Tron is simply not offered. */
+  tron?: TronProvider;
   now?: () => Date;
   /** Where the Travel Pocket is kept. Without it, the engine has no pocket feature. */
   pocket?: PocketStore;

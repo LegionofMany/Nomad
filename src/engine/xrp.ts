@@ -11,6 +11,7 @@
  */
 
 import { HDNodeWallet, SigningKey, getBytes, hexlify, ripemd160, sha256, sha512 } from "ethers";
+import { XRP_ALPHABET, base58Decode as decode58, base58Encode as encode58 } from "./base58";
 import { invalid } from "./errors";
 import type { XrpProvider } from "./types";
 
@@ -20,43 +21,11 @@ const MAX_DROPS = 100_000_000_000_000_000n; // 100 billion XRP: the most that ca
 /// A fee above this (0.01 XRP) is almost certainly a mistake or an attack, so the send is blocked.
 const MAX_FEE_DROPS = 10_000n;
 const LEDGER_WINDOW = 20; // the payment expires if it is not in a ledger within about a minute
-const ALPHABET = "rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz";
 
 // ---- Base58 (XRP alphabet) --------------------------------------------
 
-function base58Encode(bytes: Uint8Array): string {
-  let n = 0n;
-  for (const b of bytes) n = (n << 8n) | BigInt(b);
-  let out = "";
-  while (n > 0n) {
-    out = ALPHABET[Number(n % 58n)] + out;
-    n /= 58n;
-  }
-  for (const b of bytes) {
-    if (b !== 0) break;
-    out = ALPHABET[0] + out;
-  }
-  return out;
-}
-
-function base58Decode(text: string): Uint8Array | null {
-  let n = 0n;
-  for (const ch of text) {
-    const i = ALPHABET.indexOf(ch);
-    if (i < 0) return null;
-    n = n * 58n + BigInt(i);
-  }
-  const hex = n === 0n ? "" : n.toString(16);
-  const body = getBytes("0x" + (hex.length % 2 ? "0" + hex : hex));
-  let zeros = 0;
-  for (const ch of text) {
-    if (ch !== ALPHABET[0]) break;
-    zeros++;
-  }
-  const out = new Uint8Array(zeros + body.length);
-  out.set(body, zeros);
-  return out;
-}
+const base58Encode = (bytes: Uint8Array) => encode58(bytes, XRP_ALPHABET);
+const base58Decode = (text: string) => decode58(text, XRP_ALPHABET);
 
 const concat = (...parts: Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));

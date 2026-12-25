@@ -53,7 +53,7 @@ export function parseRecentRecipients(stored: string | null | undefined): Recent
   return out;
 }
 
-export type AddressKind = "bitcoin-mainnet" | "bitcoin-test" | "ethereum" | "xrp" | "unknown";
+export type AddressKind = "bitcoin-mainnet" | "bitcoin-test" | "ethereum" | "xrp" | "tron" | "unknown";
 
 /**
  * Tells what kind of address was typed. Note: testnet3, testnet4 and signet all share the same "tb1..."
@@ -64,15 +64,19 @@ export function classifyAddress(value: string): AddressKind {
   if (/^0x[0-9a-f]{40}$/i.test(v)) return "ethereum";
   // XRP addresses start with r and use their own alphabet (no 0, O, I or l). The wallet checks the checksum when you review.
   if (/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(v)) return "xrp";
+  // Tron addresses start with T and are 34 characters. The wallet checks the checksum when you review.
+  if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(v)) return "tron";
   if (/^bc1[ac-hj-np-z02-9]{11,71}$/i.test(v) || /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(v)) return "bitcoin-mainnet";
   if (/^(tb1|bcrt1)[ac-hj-np-z02-9]{11,71}$/i.test(v) || /^[mn2][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(v)) return "bitcoin-test";
   return "unknown";
 }
 
 /** A plain-words warning for the Send screen when the address belongs to the wrong kind of network. */
-export function wrongNetworkWarning(value: string, expected: "bitcoin-mainnet" | "bitcoin-test" | "ethereum" | "xrp"): string | null {
+export function wrongNetworkWarning(value: string, expected: "bitcoin-mainnet" | "bitcoin-test" | "ethereum" | "xrp" | "tron"): string | null {
   const kind = classifyAddress(value);
   if (kind === "unknown" || kind === expected) return null;
+  if (expected === "tron") return "This is not a Tron address. Tron test coins can only be sent to an address that starts with T.";
+  if (kind === "tron") return "This is a Tron address, so it cannot receive this coin. Switch the network to Tron to pay it.";
   if (expected === "xrp") return "This is not an XRP address. XRP test coins can only be sent to an address that starts with r.";
   if (kind === "xrp") return "This is an XRP address, so it cannot receive this coin. Switch the network to XRP to pay it.";
   if (expected === "ethereum") return "This is a Bitcoin address. Sepolia test ether can only be sent to an Ethereum address that starts with 0x.";
