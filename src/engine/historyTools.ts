@@ -3,6 +3,7 @@
  * Pure functions, so they are tested without a phone.
  */
 import type { NomadTransactionHistoryItem } from "../../mobile/nomad/adapters/walletAdapter";
+import { findExtraChain } from "./chains";
 
 // ---- wording -----------------------------------------------------------
 
@@ -38,7 +39,7 @@ export function historyToCsv(items: NomadTransactionHistoryItem[]): string {
   const rows = items.map((i) =>
     [
       cell(i.timestamp),
-      cell(i.chainId === "evm-sepolia" ? "Ethereum Sepolia" : "Bitcoin test network"),
+      cell(i.chainId === "evm-sepolia" ? "Ethereum Sepolia" : findExtraChain(i.chainId)?.name ?? "Bitcoin test network"),
       cell(i.direction),
       cell(i.status),
       cell(i.amount),

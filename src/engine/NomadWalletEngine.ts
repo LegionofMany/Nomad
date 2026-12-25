@@ -36,10 +36,12 @@ import type { EvmTransferPlan } from "./evm";
 import { NomadEngineError, invalid, locked, noProvider, toFailure } from "./errors";
 import { assertBitcoinTestnetAddress, assertEvmAddress, parseBtcAmountToSats, parseEthAmountToWei } from "./validate";
 import { BITCOIN_TESTNET_ID, EVM_SEPOLIA_ID } from "./types";
+import { EXTRA_EVM_CHAINS, findExtraChain, findExtraChainBySymbol } from "./chains";
+import type { ExtraEvmChain } from "./chains";
 import { sortHistory } from "./esploraHistory";
 import { buildPocket, checkSpend, describePocket, recordSpend } from "./pocket";
 import type { PocketDefinition, PocketStatus } from "./pocket";
-import type { EngineChainId, EngineConfig, TransactionReview } from "./types";
+import type { EngineChainId, EngineConfig, TransactionReview, WalletChainId } from "./types";
 
 const BTC_SYMBOLS = ["BTC", "TBTC"];
 const EVM_SYMBOLS = ["ETH", "SEPOLIAETH", ...SEPOLIA_TOKENS.map((t) => t.symbol.toUpperCase())];
@@ -50,7 +52,7 @@ const MAX_PENDING = 20;
 
 type Prepared =
   | { chainId: typeof BITCOIN_TESTNET_ID; review: TransactionReview; btc: BitcoinSendPlan; replacement?: boolean }
-  | { chainId: typeof EVM_SEPOLIA_ID; review: TransactionReview; evm: EvmTransferPlan; replacement?: boolean };
+  | { chainId: Exclude<WalletChainId, typeof BITCOIN_TESTNET_ID>; review: TransactionReview; evm: EvmTransferPlan; replacement?: boolean };
 
 interface Addresses {
   btcReceive: string;
@@ -58,12 +60,12 @@ interface Addresses {
   evm: string;
 }
 
-const accountIdFor = (chainId: EngineChainId) => `${chainId}-0`;
+const accountIdFor = (chainId: WalletChainId) => `${chainId}-0`;
 
 export class NomadWalletEngine implements ClonedWalletEngineBridge {
   private readonly cfg: EngineConfig;
   private addresses: Addresses | null = null;
-  private pending = new Map<string, { chainId: EngineChainId; raw: string }>();
+  private pending = new Map<string, { chainId: WalletChainId; raw: string }>();
 
   constructor(config: EngineConfig) {
     this.cfg = config;
@@ -101,12 +103,18 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     return [
       { id: BITCOIN_TESTNET_ID, name: "Bitcoin Testnet", family: "bitcoin", nativeAsset: "tBTC", testnet: true },
       { id: EVM_SEPOLIA_ID, name: "Ethereum Sepolia", family: "evm", nativeAsset: "SepoliaETH", testnet: true },
+      ...this.configuredExtras().map((c) => ({ id: c.id, name: c.name, family: "evm" as const, nativeAsset: c.nativeSymbol, testnet: true })),
     ];
+  }
+
+  /** The extra test networks that this build has switched on. */
+  private configuredExtras(): ExtraEvmChain[] {
+    return EXTRA_EVM_CHAINS.filter((c) => !!this.cfg.evmChains?.[c.id]);
   }
 
   async getAccounts(): Promise<NomadWalletAccount[]> {
     const a = await this.loadAddresses();
-    return [
+    const accounts: NomadWalletAccount[] = [
       {
         id: accountIdFor(BITCOIN_TESTNET_ID),
         label: "Bitcoin Testnet",
@@ -125,11 +133,16 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
         derivationPath: "m/44'/60'/0'/0/0",
       },
     ];
+    for (const c of this.configuredExtras()) {
+      accounts.push({ id: accountIdFor(c.id), label: c.name, address: a.evm, assetSymbol: c.nativeSymbol, chainId: c.id, derivationPath: "m/44'/60'/0'/0/0" });
+    }
+    return accounts;
   }
 
   async getAssets(): Promise<NomadAsset[]> {
     const { bitcoin, evm } = this.cfg;
-    if (!bitcoin && !evm) throw noProvider("blockchain");
+    const extras = this.configuredExtras();
+    if (!bitcoin && !evm && extras.length === 0) throw noProvider("blockchain");
     const a = await this.loadAddresses();
     const assets: NomadAsset[] = [];
 
@@ -176,6 +189,26 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
         }
       }
     }
+    // The extra test networks. One network being slow or down must not hide the others.
+    const extraAssets = await Promise.all(
+      extras.map(async (c): Promise<NomadAsset | null> => {
+        try {
+          const balance = await this.cfg.evmChains![c.id]!.getBalance(a.evm);
+          return {
+            symbol: c.nativeSymbol,
+            name: c.nativeName,
+            balance: formatEther(balance),
+            fiatValueUsd: "0.00",
+            network: c.name,
+            chainId: c.id,
+            accountId: accountIdFor(c.id),
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const item of extraAssets) if (item) assets.push(item);
     return assets;
   }
 
@@ -208,8 +241,10 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     // Travel Pocket: refuse a send over the trip allowance before the owner is even asked.
     const pocketState = this.cfg.pocket ? await this.cfg.pocket.load() : null;
     // A speed-up replaces a payment that was already counted, so it must not be counted twice.
-    const isReplacement = prepared.replacement === true;
-    const spend = isReplacement ? ({ ok: true } as ReturnType<typeof checkSpend>) : checkSpend(pocketState, prepared.chainId, prepared.review.amount, this.now());
+    // The Travel Pocket only measures Bitcoin and Sepolia. Other networks are blocked while a pocket is open (see prepare).
+    const pocketChain: EngineChainId | null = prepared.chainId === BITCOIN_TESTNET_ID || prepared.chainId === EVM_SEPOLIA_ID ? prepared.chainId : null;
+    const isReplacement = prepared.replacement === true || pocketChain === null;
+    const spend = isReplacement ? ({ ok: true } as ReturnType<typeof checkSpend>) : checkSpend(pocketState, pocketChain as EngineChainId, prepared.review.amount, this.now());
     if (!spend.ok) throw invalid(spend.message);
     if (spend.note) prepared.review.pocketNote = spend.note;
 
@@ -220,9 +255,9 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     // Count it as spent now (signing is the commitment), re-reading in case the pocket changed meanwhile.
     if (this.cfg.pocket && !isReplacement) {
       const latest = await this.cfg.pocket.load();
-      const again = checkSpend(latest, prepared.chainId, prepared.review.amount, this.now());
+      const again = checkSpend(latest, pocketChain as EngineChainId, prepared.review.amount, this.now());
       if (!again.ok) throw invalid(again.message);
-      if (latest && spend.note) await this.cfg.pocket.save(recordSpend(latest, prepared.chainId, prepared.review.amount));
+      if (latest && spend.note) await this.cfg.pocket.save(recordSpend(latest, pocketChain as EngineChainId, prepared.review.amount));
     }
 
     if (this.pending.size >= MAX_PENDING) this.pending.delete(this.pending.keys().next().value as string);
@@ -242,7 +277,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     }
 
     const { rawHex, hash } = await this.withSeed((seed) => signEvmTransfer(prepared.evm, deriveEvmKey(seed, 0).privateKey));
-    this.pending.set(hash, { chainId: EVM_SEPOLIA_ID, raw: rawHex });
+    this.pending.set(hash, { chainId: prepared.chainId, raw: rawHex });
     return { status: "signed", txHash: hash, rawTransaction: rawHex };
   }
 
@@ -329,7 +364,8 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     if (!entry || entry.raw !== signed.rawTransaction) {
       throw invalid("This wallet only sends transactions it has just signed. Create and approve the transaction again.");
     }
-    const provider = entry.chainId === BITCOIN_TESTNET_ID ? this.cfg.bitcoin : this.cfg.evm;
+    const extra = findExtraChain(entry.chainId);
+    const provider = entry.chainId === BITCOIN_TESTNET_ID ? this.cfg.bitcoin : extra ? this.cfg.evmChains?.[extra.id] : this.cfg.evm;
     if (!provider) throw noProvider("blockchain");
 
     try {
@@ -357,7 +393,8 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
   async getTransactionHistory(accountId?: string): Promise<NomadTransactionHistoryItem[]> {
     const wantBtc = !accountId || accountId === accountIdFor(BITCOIN_TESTNET_ID);
     const wantEvm = !accountId || accountId === accountIdFor(EVM_SEPOLIA_ID);
-    if (!wantBtc && !wantEvm) throw invalid("That account does not exist.");
+    const wantExtras = this.configuredExtras().filter((c) => !accountId || accountId === accountIdFor(c.id));
+    if (!wantBtc && !wantEvm && wantExtras.length === 0) throw invalid("That account does not exist.");
     const a = await this.loadAddresses();
     const items: NomadTransactionHistoryItem[] = [];
 
@@ -390,6 +427,11 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       const evm = this.cfg.evm;
       if (evm?.getHistory) await attempt(() => evm.getHistory!(a.evm));
       else if (explicit) throw noProvider("Ethereum transaction history");
+    }
+    for (const chain of wantExtras) {
+      const p = this.cfg.evmChains?.[chain.id];
+      if (p?.getHistory) await attempt(() => p.getHistory!(a.evm));
+      else if (explicit) throw noProvider(chain.name + " transaction history");
     }
     // Only fail outright when nothing could be loaded at all.
     if (tried > 0 && worked === 0) throw firstError;
@@ -455,23 +497,27 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     return this.addresses;
   }
 
-  private resolveChain(assetSymbol?: string, chainId?: string): EngineChainId {
-    let chain: EngineChainId | null = null;
+  private resolveChain(assetSymbol?: string, chainId?: string): WalletChainId {
+    let chain: WalletChainId | null = null;
     if (chainId) {
-      if (chainId !== BITCOIN_TESTNET_ID && chainId !== EVM_SEPOLIA_ID) {
+      if (chainId !== BITCOIN_TESTNET_ID && chainId !== EVM_SEPOLIA_ID && !findExtraChain(chainId)) {
         throw new NomadEngineError(
           "unsupported_chain",
-          "This wallet is testnet-only. Only Bitcoin Testnet and Ethereum Sepolia are available.",
+          "This wallet is testnet-only. Only Bitcoin Testnet, Ethereum Sepolia and the other listed test networks are available.",
           true
         );
       }
-      chain = chainId;
+      chain = chainId as WalletChainId;
     }
     const symbol = (assetSymbol ?? "").trim().toUpperCase();
-    const bySymbol: EngineChainId | null = BTC_SYMBOLS.includes(symbol) ? BITCOIN_TESTNET_ID : EVM_SYMBOLS.includes(symbol) ? EVM_SEPOLIA_ID : null;
+    const bySymbol: WalletChainId | null = BTC_SYMBOLS.includes(symbol)
+      ? BITCOIN_TESTNET_ID
+      : EVM_SYMBOLS.includes(symbol)
+        ? EVM_SEPOLIA_ID
+        : findExtraChainBySymbol(symbol)?.id ?? null;
     if (!chain && !bySymbol) throw new NomadEngineError("unsupported_chain", "That asset is not supported on the testnet wallet.", true);
     if (chain && bySymbol && chain !== bySymbol) throw invalid("The asset does not belong to the selected network.");
-    return (chain ?? bySymbol) as EngineChainId;
+    return (chain ?? bySymbol) as WalletChainId;
   }
 
   /** Builds a higher-fee replacement for one of our own payments that is still waiting. Nothing is signed here. */
@@ -565,9 +611,31 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       };
     }
 
-    const provider = this.cfg.evm;
-    if (!provider) throw noProvider("Ethereum");
+    const extra = findExtraChain(chain);
+    const provider = extra ? this.cfg.evmChains?.[extra.id] : this.cfg.evm;
+    if (!provider) throw noProvider(extra ? extra.name : "Ethereum");
     const to = assertEvmAddress(draft.toAddress);
+    if (extra) {
+      if (this.cfg.pocket && (await this.cfg.pocket.load())) {
+        throw invalid(`Payments on ${extra.name} are not covered by the Travel Pocket allowance yet, so they are blocked while a pocket is active.`);
+      }
+      const amountWei = parseEthAmountToWei(draft.amount);
+      const extraPlan = await planEvmTransfer(provider, a.evm, to, amountWei, extra.chainId);
+      return {
+        chainId: extra.id,
+        evm: extraPlan,
+        review: {
+          chainId: extra.id,
+          fromAddress: a.evm,
+          toAddress: to,
+          amount: formatEther(amountWei),
+          assetSymbol: extra.nativeSymbol,
+          feeEstimate: formatEther(extraPlan.maxFeeWei),
+          feeAssetSymbol: extra.nativeSymbol,
+          memo: draft.memo,
+        },
+      };
+    }
     const token = findSepoliaToken(draft.fromAsset);
     if (token) {
       // The Travel Pocket allowance is measured in coin, not tokens, so tokens cannot be counted against it yet.

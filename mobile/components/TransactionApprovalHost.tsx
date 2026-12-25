@@ -2,10 +2,12 @@ import React from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { subscribeApprovals, type PendingApproval } from "../services/approvalBroker";
+import { EXTRA_EVM_CHAINS } from "../../src/engine";
 
 const NETWORK_LABEL: Record<string, string> = {
   "bitcoin-testnet": "Bitcoin Testnet",
   "evm-sepolia": "Ethereum Sepolia",
+  ...Object.fromEntries(EXTRA_EVM_CHAINS.map((c) => [c.id, c.name])),
 };
 
 function Row({ label, value }: { label: string; value: string }) {

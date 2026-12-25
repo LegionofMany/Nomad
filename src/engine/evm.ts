@@ -38,7 +38,8 @@ export async function planEvmTransfer(
   provider: EvmChainProvider,
   from: string,
   to: string,
-  valueWei: bigint
+  valueWei: bigint,
+  chainId: number = SEPOLIA_CHAIN_ID
 ): Promise<EvmTransferPlan> {
   const [nonce, fees, estimate, balance] = await Promise.all([
     provider.getNonce(from),
@@ -68,7 +69,7 @@ export async function planEvmTransfer(
     gasLimit,
     maxFeePerGas: fees.maxFeePerGas,
     maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
-    chainId: SEPOLIA_CHAIN_ID,
+    chainId,
     maxFeeWei,
   };
 }
@@ -140,7 +141,7 @@ export async function signEvmTransfer(plan: EvmTransferPlan, privateKey: string)
   });
 
   const parsed = Transaction.from(rawHex);
-  if (!parsed.hash || parsed.from !== plan.from || parsed.chainId !== BigInt(SEPOLIA_CHAIN_ID) || parsed.data !== (plan.data ?? "0x")) {
+  if (!parsed.hash || parsed.from !== plan.from || parsed.chainId !== BigInt(plan.chainId) || parsed.data !== (plan.data ?? "0x")) {
     throw invalid("The signed transaction failed its self-check and was discarded.");
   }
   return { rawHex, hash: parsed.hash };

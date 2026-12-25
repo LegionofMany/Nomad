@@ -8,7 +8,7 @@ import { BottomNav, C, NomadPage, Panel, useNomadLayout } from '../ui/NomadShell
 import { classifyAddress, isOwnAddress, shortenAddress, wrongNetworkWarning } from '../../src/engine/sendSafety';
 import { estimateFeeBtc, pickFeeRates, type FeePriority } from '../../src/engine/feeRates';
 import { parsePaymentUri } from '../../src/engine/paymentUri';
-import { DEFAULT_ESPLORA_TESTNET_URL } from '../../src/engine';
+import { DEFAULT_ESPLORA_TESTNET_URL, EXTRA_EVM_CHAINS } from '../../src/engine';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { loadRecentRecipients, rememberRecipient } from '../services/recipientStore';
 
@@ -33,6 +33,11 @@ const feeOptions: Record<FeeChoice, { fee: number; speed: string; rate: string; 
 
 /** Rough room kept for the Ethereum network fee. The exact fee is shown in the wallet approval. */
 const ETH_FEE_RESERVE = 0.0005;
+/** Coins that are the network's own coin (everything else on an Ethereum-style network is a token). */
+const NATIVE_EVM_SYMBOLS = new Set<string>(['SepoliaETH', ...EXTRA_EVM_CHAINS.map((c) => c.nativeSymbol)]);
+const isEvmChainId = (id: unknown): id is string => typeof id === 'string' && id.startsWith('evm-');
+const chipLabel = (asset: { symbol: string; chainId?: string }) =>
+  asset.symbol === 'SepoliaETH' ? 'Sepolia' : EXTRA_EVM_CHAINS.find((c) => c.nativeSymbol === asset.symbol)?.shortName ?? asset.symbol;
 const OWN_ADDRESS_MESSAGE = 'That is your own wallet address. Sending to yourself would only cost a network fee. Enter a different recipient.';
 
 function BackArrow({ size = 28 }: { size?: number }) {
@@ -114,9 +119,10 @@ export default function SendBitcoinScreen() {
   const [chain, setChain] = useState<'btc' | 'eth'>('btc');
   const isEth = chain === 'eth';
   const [ethSymbol, setEthSymbol] = useState('SepoliaETH');
-  const isToken = isEth && ethSymbol !== 'SepoliaETH';
-  const unit = !isEth ? 'BTC' : isToken ? ethSymbol : 'ETH';
-  const feeUnit = isEth ? 'ETH' : 'BTC';
+  const isToken = isEth && !NATIVE_EVM_SYMBOLS.has(ethSymbol);
+  const coinUnit = ethSymbol === 'AmoyPOL' ? 'POL' : 'ETH';
+  const unit = !isEth ? 'BTC' : isToken ? ethSymbol : coinUnit;
+  const feeUnit = isEth ? (isToken ? 'ETH' : coinUnit) : 'BTC';
   const [ownAddress, setOwnAddress] = useState('');
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
 
@@ -150,9 +156,11 @@ export default function SendBitcoinScreen() {
 
   const btcAsset = useMemo(() => assets.find((asset) => ['BTC', 'TBTC'].includes(asset.symbol.toUpperCase())), [assets]);
   const ethAsset = useMemo(() => assets.find((asset) => asset.symbol.toUpperCase() === 'SEPOLIAETH'), [assets]);
-  const hasEth = Boolean(ethAsset) && canSend;
-  const evmAssets = assets.filter((asset) => asset.chainId === 'evm-sepolia');
+  const evmAssets = assets.filter((asset) => isEvmChainId(asset.chainId));
+  const hasEth = evmAssets.length > 0 && canSend;
   const selectedEthAsset = evmAssets.find((asset) => asset.symbol === ethSymbol);
+  const evmChainId = selectedEthAsset?.chainId ?? 'evm-sepolia';
+  const evmNetworkName = selectedEthAsset?.network ?? 'Ethereum Sepolia';
   const ethFeeBalance = parseNumber(ethAsset?.balance);
   // With a real engine connected, never fall back to the demo balance.
   const availableBtc = isEth ? parseNumber(selectedEthAsset?.balance) : btcAsset ? parseNumber(btcAsset.balance) : canSend ? 0 : FALLBACK_BTC_BALANCE;
@@ -285,7 +293,7 @@ export default function SendBitcoinScreen() {
         toAddress: recipient.trim(),
         amount: formatted.amount,
         networkFee: formatted.fee,
-        chainId: isEth ? 'evm-sepolia' : network === 'Bitcoin Testnet' ? 'bitcoin-testnet' : 'bitcoin-mainnet',
+        chainId: isEth ? evmChainId : network === 'Bitcoin Testnet' ? 'bitcoin-testnet' : 'bitcoin-mainnet',
         intent: 'send',
         feePriority: priorityOf(feeChoice),
         requiresUserApproval: true,
@@ -321,7 +329,7 @@ export default function SendBitcoinScreen() {
         toAddress: recipient.trim(),
         amount: formatted.amount,
         networkFee: formatted.fee,
-        chainId: isEth ? 'evm-sepolia' : network === 'Bitcoin Testnet' ? 'bitcoin-testnet' : 'bitcoin-mainnet',
+        chainId: isEth ? evmChainId : network === 'Bitcoin Testnet' ? 'bitcoin-testnet' : 'bitcoin-mainnet',
         intent: 'send',
         feePriority: priorityOf(feeChoice),
         requiresUserApproval: true,
@@ -355,8 +363,8 @@ export default function SendBitcoinScreen() {
           <BackArrow size={compact ? 22 : 30} />
         </Pressable>
         <View style={styles.headerCopy}>
-          <Text style={[styles.title, compact && styles.titleCompact]}>{isEth ? `Send ${unit === 'ETH' ? 'Sepolia ETH' : unit}` : 'Send Bitcoin'}</Text>
-          <Text style={[styles.subtitle, compact && styles.subtitleCompact]}>{isEth ? (isToken ? `Send test ${unit} on Ethereum Sepolia` : 'Send test ether on Ethereum Sepolia') : 'Send BTC securely to any address'}</Text>
+          <Text style={[styles.title, compact && styles.titleCompact]}>{isEth ? `Send ${isToken ? unit : selectedEthAsset?.name ?? 'Sepolia Ether'}` : 'Send Bitcoin'}</Text>
+          <Text style={[styles.subtitle, compact && styles.subtitleCompact]}>{isEth ? `Send test ${isToken ? unit : coinUnit === 'POL' ? 'POL' : 'ether'} on ${evmNetworkName}` : 'Send BTC securely to any address'}</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -382,7 +390,7 @@ export default function SendBitcoinScreen() {
               key={key}
               accessibilityRole="button"
               accessibilityLabel={`Send on ${label}`}
-              onPress={() => { setChain(key); setRecipient(''); resetDraft(); }}
+              onPress={() => { setChain(key); if (key === 'eth' && !evmAssets.some((a) => a.symbol === ethSymbol) && evmAssets[0]) setEthSymbol(evmAssets[0].symbol); setRecipient(''); resetDraft(); }}
               style={{ flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 14, borderWidth: 1, borderColor: chain === key ? C.green : C.border }}
             >
               <Text style={{ color: chain === key ? C.green : '#fff', fontWeight: '800', fontSize: compact ? 12 : 15 }}>{label}</Text>
@@ -401,7 +409,7 @@ export default function SendBitcoinScreen() {
               onPress={() => { setEthSymbol(asset.symbol); resetDraft(); }}
               style={{ paddingVertical: 9, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, borderColor: ethSymbol === asset.symbol ? C.green : C.border }}
             >
-              <Text style={{ color: ethSymbol === asset.symbol ? C.green : '#fff', fontWeight: '800', fontSize: compact ? 12 : 14 }}>{asset.symbol === 'SepoliaETH' ? 'ETH' : asset.symbol}</Text>
+              <Text style={{ color: ethSymbol === asset.symbol ? C.green : '#fff', fontWeight: '800', fontSize: compact ? 12 : 14 }}>{NATIVE_EVM_SYMBOLS.has(asset.symbol) ? chipLabel(asset) : asset.symbol}</Text>
             </Pressable>
           ))}
         </View>
@@ -516,8 +524,8 @@ export default function SendBitcoinScreen() {
       {isEth ? (
         <Panel style={[styles.sectionPanel, compact && styles.sectionPanelCompact]}>
           <StepTitle number={3} title="Network and fee" compact={compact} />
-          <Text style={styles.choiceTitle}>Ethereum Sepolia (test network)</Text>
-          <Text style={styles.choiceSub}>The network fee is worked out when you review. About {ETH_FEE_RESERVE} ETH is kept aside for it. Your wallet shows the exact fee before you approve.</Text>
+          <Text style={styles.choiceTitle}>{evmNetworkName} (test network)</Text>
+          <Text style={styles.choiceSub}>The network fee is worked out when you review. About {ETH_FEE_RESERVE} {feeUnit} is kept aside for it. Your wallet shows the exact fee before you approve.</Text>
         </Panel>
       ) : (
       <>
@@ -631,7 +639,7 @@ export default function SendBitcoinScreen() {
             <Pressable accessibilityRole="button" accessibilityLabel="Close transaction review" onPress={() => setReviewOpen(false)}><Text style={styles.close}>×</Text></Pressable>
           </View>
           <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Recipient</Text><Text numberOfLines={2} style={styles.reviewDetailValue}>{recipient}</Text></View>
-          <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Network</Text><Text style={styles.reviewDetailValue}>{isEth ? 'Ethereum Sepolia' : network}</Text></View>
+          <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Network</Text><Text style={styles.reviewDetailValue}>{isEth ? evmNetworkName : network}</Text></View>
           <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Amount</Text><Text style={styles.reviewDetailValue}>{formatted.amount} {unit}</Text></View>
           <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Fee</Text><Text style={styles.reviewDetailValue}>{formatted.fee} {feeUnit}</Text></View>
           <View style={[styles.reviewDetail, styles.reviewTotalRow]}><Text style={styles.reviewTotalLabel}>Total</Text><Text style={styles.reviewTotalValue}>{formatted.total} {unit}</Text></View>

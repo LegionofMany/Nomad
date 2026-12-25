@@ -15,7 +15,9 @@ import { findSepoliaTokenByAddress } from "./tokens";
 import type { NomadTransactionHistoryItem } from "../../mobile/nomad/adapters/walletAdapter";
 import { buildHistory, type EsploraTx } from "./esploraHistory";
 import { pickFeeRate, type FeePriority } from "./feeRates";
-import { DEFAULT_SEPOLIA_HISTORY_URL, buildEvmHistory } from "./blockscoutHistory";
+import { DEFAULT_SEPOLIA_HISTORY_URL, SEPOLIA_HISTORY_OPTIONS, buildEvmHistory } from "./blockscoutHistory";
+import type { HistoryOptions } from "./blockscoutHistory";
+import type { ExtraEvmChain } from "./chains";
 import type { BitcoinProvider, BitcoinUtxo, EvmChainProvider } from "./types";
 import { SEPOLIA_CHAIN_ID } from "./types";
 import { NomadEngineError } from "./errors";
@@ -156,12 +158,37 @@ export function createSepoliaProvider(
   historyUrl: string = DEFAULT_SEPOLIA_HISTORY_URL,
   fetchFn: FetchLike = (globalThis as any).fetch
 ): EvmChainProvider {
-  if (!/^https:\/\//.test(rpcUrl)) throw new Error("Sepolia RPC URL must use https");
-  if (!/^https:\/\//.test(historyUrl)) throw new Error("Sepolia history URL must use https");
-  const historyBase = historyUrl.replace(/\/+$/, "");
-  const rpc = new JsonRpcProvider(rpcUrl, SEPOLIA_CHAIN_ID, { staticNetwork: true });
+  return createEvmProvider({ rpcUrl, chainId: SEPOLIA_CHAIN_ID, historyUrl, label: "Ethereum Sepolia", history: SEPOLIA_HISTORY_OPTIONS, fetchFn });
+}
 
-  return {
+/** One of the extra test networks (Base, Arbitrum, Optimism, Polygon Amoy). No test tokens yet. */
+export function createExtraEvmProvider(chain: ExtraEvmChain, rpcUrl: string = chain.defaultRpcUrl, fetchFn: FetchLike = (globalThis as any).fetch): EvmChainProvider {
+  return createEvmProvider({
+    rpcUrl,
+    chainId: chain.chainId,
+    historyUrl: chain.historyUrl,
+    label: chain.name,
+    history: { chainId: chain.id, nativeSymbol: chain.nativeSymbol, tokens: false },
+    fetchFn,
+  });
+}
+
+interface EvmProviderOptions {
+  rpcUrl: string;
+  chainId: number;
+  historyUrl?: string;
+  label: string;
+  history: HistoryOptions;
+  fetchFn: FetchLike;
+}
+
+function createEvmProvider({ rpcUrl, chainId, historyUrl, label, history, fetchFn }: EvmProviderOptions): EvmChainProvider {
+  if (!/^https:\/\//.test(rpcUrl)) throw new Error(label + " RPC URL must use https");
+  if (historyUrl && !/^https:\/\//.test(historyUrl)) throw new Error(label + " history URL must use https");
+  const historyBase = historyUrl ? historyUrl.replace(/\/+$/, "") : null;
+  const rpc = new JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true });
+
+  const provider: EvmChainProvider = {
     getBalance: (address) => rpc.getBalance(address),
     getNonce: (address) => rpc.getTransactionCount(address, "pending"),
     async getFeeData() {
@@ -171,6 +198,7 @@ export function createSepoliaProvider(
     },
     estimateGas: (tx) => rpc.estimateGas(tx),
     async getTokenBalance(tokenAddress, owner) {
+      if (!history.tokens) throw new Error("Tokens are not supported on this network yet");
       const token = findSepoliaTokenByAddress(tokenAddress);
       if (!token) throw new Error("That token is not supported");
       const data = new Interface(["function balanceOf(address owner) view returns (uint256)"]).encodeFunctionData("balanceOf", [owner]);
@@ -184,11 +212,12 @@ export function createSepoliaProvider(
     // Plain RPC cannot list transactions by address, so history comes from a public indexer
     // (Blockscout). It only sees the wallet's public address.
     async getHistory(address): Promise<NomadTransactionHistoryItem[]> {
+      if (!historyBase) return [];
       const pages: unknown[][] = [];
       let query = "";
       for (let i = 0; i < EVM_HISTORY_PAGES; i++) {
         const body = JSON.parse(
-          await requestJson(fetchFn, `${historyBase}/addresses/${address}/transactions${query}`, "Ethereum Sepolia history")
+          await requestJson(fetchFn, `${historyBase}/addresses/${address}/transactions${query}`, label + " history")
         ) as { items?: unknown[]; next_page_params?: Record<string, unknown> | null };
         pages.push(Array.isArray(body.items) ? body.items : []);
         const next = body.next_page_params;
@@ -199,15 +228,17 @@ export function createSepoliaProvider(
       }
       // Token transfers come from a second list. It is best effort: if it fails, coin history still shows.
       let transfers: unknown[] = [];
-      try {
+      if (history.tokens) try {
         const body = JSON.parse(
-          await requestJson(fetchFn, `${historyBase}/addresses/${address}/token-transfers?type=ERC-20`, "Sepolia token history")
+          await requestJson(fetchFn, `${historyBase}/addresses/${address}/token-transfers?type=ERC-20`, label + " token history")
         ) as { items?: unknown[] };
         transfers = Array.isArray(body.items) ? body.items : [];
       } catch {
         transfers = [];
       }
-      return buildEvmHistory(pages, address, new Date().toISOString(), transfers);
+      return buildEvmHistory(pages, address, new Date().toISOString(), transfers, history);
     },
   };
+  if (!historyBase) delete provider.getHistory;
+  return provider;
 }

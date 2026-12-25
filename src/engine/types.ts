@@ -14,6 +14,10 @@ export const BITCOIN_TESTNET_ID = "bitcoin-testnet";
 export const EVM_SEPOLIA_ID = "evm-sepolia";
 export const SEPOLIA_CHAIN_ID = 11155111;
 export type EngineChainId = typeof BITCOIN_TESTNET_ID | typeof EVM_SEPOLIA_ID;
+/** Extra Ethereum-style test networks (see chains.ts). They share the wallet's one Ethereum address. */
+export type ExtraEvmChainId = "evm-base-sepolia" | "evm-arbitrum-sepolia" | "evm-optimism-sepolia" | "evm-polygon-amoy";
+/** Every network the wallet can send on. Travel Pocket limits only cover EngineChainId networks. */
+export type WalletChainId = EngineChainId | ExtraEvmChainId;
 
 /**
  * Where the seed lives. The engine NEVER stores the seed: it asks for a fresh
@@ -28,7 +32,7 @@ export interface SessionAuthority {
 }
 
 export interface TransactionReview {
-  chainId: EngineChainId;
+  chainId: WalletChainId;
   fromAddress: string;
   toAddress: string;
   amount: string;
@@ -95,6 +99,8 @@ export interface EngineConfig {
   approval: ApprovalGate;
   bitcoin?: BitcoinProvider;
   evm?: EvmChainProvider;
+  /** The extra test networks that are switched on, each with its own connection. */
+  evmChains?: Partial<Record<ExtraEvmChainId, EvmChainProvider>>;
   now?: () => Date;
   /** Where the Travel Pocket is kept. Without it, the engine has no pocket feature. */
   pocket?: PocketStore;

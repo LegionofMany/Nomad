@@ -10,7 +10,7 @@
 
 import { Platform } from "react-native";
 
-import { NomadWalletEngine, createEsploraProvider, createSepoliaProvider } from "../../src/engine";
+import { EXTRA_EVM_CHAINS, NomadWalletEngine, createEsploraProvider, createExtraEvmProvider, createSepoliaProvider } from "../../src/engine";
 import type { SessionAuthority } from "../../src/engine";
 import { createClonedWalletAdapter } from "../nomad/adapters/clonedWalletAdapterTemplate";
 import type { NomadOverlayAdapters } from "../nomad/adapters/walletAdapter";
@@ -28,6 +28,30 @@ const session: SessionAuthority = {
   lock: async () => lockWallet(),
 };
 
+/**
+ * The extra test networks use free public RPC addresses by default (no key). A build can use its
+ * own address for one of them with these variables. They are written out in full on purpose:
+ * Expo only replaces EXPO_PUBLIC_ variables that appear literally in the code.
+ */
+const EXTRA_RPC_OVERRIDES: Record<string, string | undefined> = {
+  "evm-base-sepolia": process.env.EXPO_PUBLIC_BASE_SEPOLIA_RPC_URL,
+  "evm-arbitrum-sepolia": process.env.EXPO_PUBLIC_ARBITRUM_SEPOLIA_RPC_URL,
+  "evm-optimism-sepolia": process.env.EXPO_PUBLIC_OPTIMISM_SEPOLIA_RPC_URL,
+  "evm-polygon-amoy": process.env.EXPO_PUBLIC_POLYGON_AMOY_RPC_URL,
+};
+
+function buildExtraChains() {
+  const out: Record<string, ReturnType<typeof createExtraEvmProvider>> = {};
+  for (const chain of EXTRA_EVM_CHAINS) {
+    try {
+      out[chain.id] = createExtraEvmProvider(chain, EXTRA_RPC_OVERRIDES[chain.id] || undefined);
+    } catch {
+      // a bad override address switches only that network off
+    }
+  }
+  return out;
+}
+
 function buildEngine(): NomadWalletEngine {
   const sepoliaRpc = process.env.EXPO_PUBLIC_SEPOLIA_RPC_URL;
   return new NomadWalletEngine({
@@ -43,6 +67,7 @@ function buildEngine(): NomadWalletEngine {
       },
     },
     bitcoin: createEsploraProvider(process.env.EXPO_PUBLIC_NOMAD_BTC_ESPLORA_URL || undefined),
+    evmChains: buildExtraChains(),
     evm: sepoliaRpc ? createSepoliaProvider(sepoliaRpc, process.env.EXPO_PUBLIC_NOMAD_SEPOLIA_HISTORY_URL || undefined) : undefined,
   });
 }
