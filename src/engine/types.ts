@@ -82,7 +82,9 @@ export interface EvmChainProvider {
   getBalance(address: string): Promise<bigint>;
   getNonce(address: string): Promise<number>;
   getFeeData(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>;
-  estimateGas(tx: { from: string; to: string; value: bigint }): Promise<bigint>;
+  estimateGas(tx: { from: string; to: string; value: bigint; data?: string }): Promise<bigint>;
+  /** Token balance in the token's smallest unit. */
+  getTokenBalance?(tokenAddress: string, owner: string): Promise<bigint>;
   /** Broadcasts a raw signed transaction and returns its hash. */
   broadcast(rawHex: string): Promise<string>;
   getHistory?(address: string): Promise<NomadTransactionHistoryItem[]>;

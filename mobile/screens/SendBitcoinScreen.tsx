@@ -113,7 +113,10 @@ export default function SendBitcoinScreen() {
   const { assets, createTransaction, canSend, sendTransaction, getReceiveAddress, error: walletError } = useNomadWallet();
   const [chain, setChain] = useState<'btc' | 'eth'>('btc');
   const isEth = chain === 'eth';
-  const unit = isEth ? 'ETH' : 'BTC';
+  const [ethSymbol, setEthSymbol] = useState('SepoliaETH');
+  const isToken = isEth && ethSymbol !== 'SepoliaETH';
+  const unit = !isEth ? 'BTC' : isToken ? ethSymbol : 'ETH';
+  const feeUnit = isEth ? 'ETH' : 'BTC';
   const [ownAddress, setOwnAddress] = useState('');
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
 
@@ -148,8 +151,11 @@ export default function SendBitcoinScreen() {
   const btcAsset = useMemo(() => assets.find((asset) => ['BTC', 'TBTC'].includes(asset.symbol.toUpperCase())), [assets]);
   const ethAsset = useMemo(() => assets.find((asset) => asset.symbol.toUpperCase() === 'SEPOLIAETH'), [assets]);
   const hasEth = Boolean(ethAsset) && canSend;
+  const evmAssets = assets.filter((asset) => asset.chainId === 'evm-sepolia');
+  const selectedEthAsset = evmAssets.find((asset) => asset.symbol === ethSymbol);
+  const ethFeeBalance = parseNumber(ethAsset?.balance);
   // With a real engine connected, never fall back to the demo balance.
-  const availableBtc = isEth ? parseNumber(ethAsset?.balance) : btcAsset ? parseNumber(btcAsset.balance) : canSend ? 0 : FALLBACK_BTC_BALANCE;
+  const availableBtc = isEth ? parseNumber(selectedEthAsset?.balance) : btcAsset ? parseNumber(btcAsset.balance) : canSend ? 0 : FALLBACK_BTC_BALANCE;
   const fiatValue = parseNumber(btcAsset?.fiatValueUsd);
   const derivedPrice = availableBtc > 0 && fiatValue > 0 ? fiatValue / availableBtc : FALLBACK_BTC_PRICE;
   // Test coins have no value, so no dollar price is shown for Sepolia ETH.
@@ -175,14 +181,17 @@ export default function SendBitcoinScreen() {
 
   const numericAmount = Number(amount);
   const fee = isEth ? ETH_FEE_RESERVE : feeFor(feeChoice);
-  const total = Number.isFinite(numericAmount) ? numericAmount + fee : fee;
+  // A token payment takes its fee in Sepolia ETH, so the fee is not added to the token amount.
+  const feeOnTop = isToken ? 0 : fee;
+  const total = Number.isFinite(numericAmount) ? numericAmount + feeOnTop : feeOnTop;
+  const needsFeeCoin = isToken && ethFeeBalance < ETH_FEE_RESERVE;
   const amountUsd = Number.isFinite(numericAmount) ? numericAmount * btcPrice : 0;
   const feeUsd = fee * btcPrice;
   const totalUsd = total * btcPrice;
   const validRecipient = isEth ? classifyAddress(recipient) === 'ethereum' : isBitcoinAddress(recipient, network);
   const sendingToSelf = isOwnAddress(recipient, [ownAddress]);
   const networkWarning = wrongNetworkWarning(recipient, isEth ? 'ethereum' : network === 'Bitcoin Mainnet' ? 'bitcoin-mainnet' : 'bitcoin-test');
-  const validAmount = Number.isFinite(numericAmount) && numericAmount > 0 && total <= availableBtc;
+  const validAmount = Number.isFinite(numericAmount) && numericAmount > 0 && total <= availableBtc && !needsFeeCoin;
   const canReview = validRecipient && !sendingToSelf && validAmount && security.status !== 'frozen';
 
   const visibleSaved = savedAddresses.filter((a) => (classifyAddress(a.value) === 'ethereum') === isEth);
@@ -231,7 +240,7 @@ export default function SendBitcoinScreen() {
   };
 
   const useMaximum = () => {
-    const maximum = Math.max(0, availableBtc - fee);
+    const maximum = Math.max(0, availableBtc - feeOnTop);
     setAmount(maximum.toFixed(6));
     resetDraft();
   };
@@ -272,7 +281,7 @@ export default function SendBitcoinScreen() {
       setDraftStatus('creating');
       setFeedback('Creating a non-custodial wallet draft…');
       const result = await createTransaction({
-        fromAsset: isEth ? 'SepoliaETH' : 'BTC',
+        fromAsset: isEth ? ethSymbol : 'BTC',
         toAddress: recipient.trim(),
         amount: formatted.amount,
         networkFee: formatted.fee,
@@ -308,7 +317,7 @@ export default function SendBitcoinScreen() {
       setDraftStatus('sending');
       setFeedback('Waiting for your approval in the wallet…');
       const result = await sendTransaction({
-        fromAsset: isEth ? 'SepoliaETH' : 'BTC',
+        fromAsset: isEth ? ethSymbol : 'BTC',
         toAddress: recipient.trim(),
         amount: formatted.amount,
         networkFee: formatted.fee,
@@ -346,8 +355,8 @@ export default function SendBitcoinScreen() {
           <BackArrow size={compact ? 22 : 30} />
         </Pressable>
         <View style={styles.headerCopy}>
-          <Text style={[styles.title, compact && styles.titleCompact]}>{isEth ? 'Send Sepolia ETH' : 'Send Bitcoin'}</Text>
-          <Text style={[styles.subtitle, compact && styles.subtitleCompact]}>{isEth ? 'Send test ether on Ethereum Sepolia' : 'Send BTC securely to any address'}</Text>
+          <Text style={[styles.title, compact && styles.titleCompact]}>{isEth ? `Send ${unit === 'ETH' ? 'Sepolia ETH' : unit}` : 'Send Bitcoin'}</Text>
+          <Text style={[styles.subtitle, compact && styles.subtitleCompact]}>{isEth ? (isToken ? `Send test ${unit} on Ethereum Sepolia` : 'Send test ether on Ethereum Sepolia') : 'Send BTC securely to any address'}</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -377,6 +386,22 @@ export default function SendBitcoinScreen() {
               style={{ flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 14, borderWidth: 1, borderColor: chain === key ? C.green : C.border }}
             >
               <Text style={{ color: chain === key ? C.green : '#fff', fontWeight: '800', fontSize: compact ? 12 : 15 }}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      {isEth && evmAssets.length > 1 ? (
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+          {evmAssets.map((asset) => (
+            <Pressable
+              key={asset.symbol}
+              accessibilityRole="button"
+              accessibilityLabel={`Send ${asset.symbol}`}
+              onPress={() => { setEthSymbol(asset.symbol); resetDraft(); }}
+              style={{ paddingVertical: 9, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, borderColor: ethSymbol === asset.symbol ? C.green : C.border }}
+            >
+              <Text style={{ color: ethSymbol === asset.symbol ? C.green : '#fff', fontWeight: '800', fontSize: compact ? 12 : 14 }}>{asset.symbol === 'SepoliaETH' ? 'ETH' : asset.symbol}</Text>
             </Pressable>
           ))}
         </View>
@@ -485,7 +510,7 @@ export default function SendBitcoinScreen() {
           <Text style={[styles.availableLabel, compact && styles.availableLabelCompact]}>Available Balance</Text>
           <Text style={[styles.availableValue, compact && styles.availableValueCompact]}>{availableBtc.toFixed(isEth ? 6 : 4)} {unit} ({availableFiatLabel})</Text>
         </View>
-        {!validAmount && amount ? <Text style={styles.warning}>Amount plus fee must remain within the available balance.</Text> : null}
+        {!validAmount && amount ? <Text style={styles.warning}>{needsFeeCoin ? 'You need a little Sepolia ETH in this wallet to pay the network fee for a token payment.' : 'Amount plus fee must remain within the available balance.'}</Text> : null}
       </Panel>
 
       {isEth ? (
@@ -541,7 +566,7 @@ export default function SendBitcoinScreen() {
             <Text style={[styles.choiceSub, compact && styles.choiceSubCompact]}>{rateFor(feeChoice)}</Text>
           </View>
           <View style={[styles.feeTrailing, compact && styles.feeTrailingCompact]}>
-            <Text style={[styles.feeValue, compact && styles.feeValueCompact]}>{formatted.fee} {unit}</Text>
+            <Text style={[styles.feeValue, compact && styles.feeValueCompact]}>{formatted.fee} {feeUnit}</Text>
             <Text style={[styles.feeUsd, compact && styles.feeUsdCompact]}>≈ ${formatUsd(feeUsd)} USD</Text>
           </View>
           <Text style={[styles.rowChevron, compact && styles.rowChevronCompact]}>{feeOpen ? '⌃' : '⌄'}</Text>
@@ -575,7 +600,7 @@ export default function SendBitcoinScreen() {
         <StepTitle number={5} title="Summary" compact={compact} />
         <View style={[styles.summaryBox, compact && styles.summaryBoxCompact]}>
           <SummaryRow label="You are sending" value={`${formatted.amount} ${unit}`} sub={`≈ $${formatUsd(amountUsd)} USD`} compact={compact} />
-          <SummaryRow label="Network Fee" value={`${formatted.fee} ${unit}`} sub={`≈ $${formatUsd(feeUsd)} USD`} compact={compact} />
+          <SummaryRow label="Network Fee" value={`${formatted.fee} ${feeUnit}`} sub={`≈ $${formatUsd(feeUsd)} USD`} compact={compact} />
           <SummaryRow label="Total" value={`${formatted.total} ${unit}`} sub={`≈ $${formatUsd(totalUsd)} USD`} strong last compact={compact} />
         </View>
       </Panel>
@@ -608,7 +633,7 @@ export default function SendBitcoinScreen() {
           <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Recipient</Text><Text numberOfLines={2} style={styles.reviewDetailValue}>{recipient}</Text></View>
           <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Network</Text><Text style={styles.reviewDetailValue}>{isEth ? 'Ethereum Sepolia' : network}</Text></View>
           <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Amount</Text><Text style={styles.reviewDetailValue}>{formatted.amount} {unit}</Text></View>
-          <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Fee</Text><Text style={styles.reviewDetailValue}>{formatted.fee} {unit}</Text></View>
+          <View style={styles.reviewDetail}><Text style={styles.reviewDetailLabel}>Fee</Text><Text style={styles.reviewDetailValue}>{formatted.fee} {feeUnit}</Text></View>
           <View style={[styles.reviewDetail, styles.reviewTotalRow]}><Text style={styles.reviewTotalLabel}>Total</Text><Text style={styles.reviewTotalValue}>{formatted.total} {unit}</Text></View>
           <Text style={styles.reviewNotice}>
             {canSend

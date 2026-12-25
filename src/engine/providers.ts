@@ -10,7 +10,8 @@
  * with a funded test wallet before relying on it.
  */
 
-import { JsonRpcProvider } from "ethers";
+import { Interface, JsonRpcProvider } from "ethers";
+import { findSepoliaTokenByAddress } from "./tokens";
 import type { NomadTransactionHistoryItem } from "../../mobile/nomad/adapters/walletAdapter";
 import { buildHistory, type EsploraTx } from "./esploraHistory";
 import { pickFeeRate, type FeePriority } from "./feeRates";
@@ -169,6 +170,13 @@ export function createSepoliaProvider(
       return { maxFeePerGas: f.maxFeePerGas, maxPriorityFeePerGas: f.maxPriorityFeePerGas };
     },
     estimateGas: (tx) => rpc.estimateGas(tx),
+    async getTokenBalance(tokenAddress, owner) {
+      const token = findSepoliaTokenByAddress(tokenAddress);
+      if (!token) throw new Error("That token is not supported");
+      const data = new Interface(["function balanceOf(address owner) view returns (uint256)"]).encodeFunctionData("balanceOf", [owner]);
+      const out = await rpc.call({ to: token.address, data });
+      return /^0x[0-9a-fA-F]{1,64}$/.test(out) ? BigInt(out) : 0n;
+    },
     async broadcast(rawHex) {
       const res = await rpc.broadcastTransaction(rawHex);
       return res.hash;
@@ -189,7 +197,17 @@ export function createSepoliaProvider(
         for (const [k, v] of Object.entries(next)) if (v !== null && v !== undefined) params.set(k, String(v));
         query = `?${params.toString()}`;
       }
-      return buildEvmHistory(pages, address, new Date().toISOString());
+      // Token transfers come from a second list. It is best effort: if it fails, coin history still shows.
+      let transfers: unknown[] = [];
+      try {
+        const body = JSON.parse(
+          await requestJson(fetchFn, `${historyBase}/addresses/${address}/token-transfers?type=ERC-20`, "Sepolia token history")
+        ) as { items?: unknown[] };
+        transfers = Array.isArray(body.items) ? body.items : [];
+      } catch {
+        transfers = [];
+      }
+      return buildEvmHistory(pages, address, new Date().toISOString(), transfers);
     },
   };
 }

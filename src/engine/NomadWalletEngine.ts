@@ -30,7 +30,8 @@ import { deriveBitcoinTestnetKey, deriveEvmKey, wipe } from "./derive";
 import type { BitcoinKey } from "./derive";
 import { RBF_SEQUENCE, formatSats, planBitcoinReplacement, planBitcoinSend, signBitcoinPlan } from "./btc";
 import type { BitcoinSendPlan, OwnedUtxo } from "./btc";
-import { planEvmTransfer, signEvmTransfer } from "./evm";
+import { planErc20Transfer, planEvmTransfer, signEvmTransfer } from "./evm";
+import { SEPOLIA_TOKENS, findSepoliaToken, formatTokenAmount, parseTokenAmount } from "./tokens";
 import type { EvmTransferPlan } from "./evm";
 import { NomadEngineError, invalid, locked, noProvider, toFailure } from "./errors";
 import { assertBitcoinTestnetAddress, assertEvmAddress, parseBtcAmountToSats, parseEthAmountToWei } from "./validate";
@@ -41,7 +42,7 @@ import type { PocketDefinition, PocketStatus } from "./pocket";
 import type { EngineChainId, EngineConfig, TransactionReview } from "./types";
 
 const BTC_SYMBOLS = ["BTC", "TBTC"];
-const EVM_SYMBOLS = ["ETH", "SEPOLIAETH"];
+const EVM_SYMBOLS = ["ETH", "SEPOLIAETH", ...SEPOLIA_TOKENS.map((t) => t.symbol.toUpperCase())];
 
 /** The only structured messages Nomad Connect may sign (a marketplace purchase). */
 const CONNECT_TYPED_ALLOWED = ["BuyerAcceptance", "Permit"];
@@ -155,6 +156,25 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
         chainId: EVM_SEPOLIA_ID,
         accountId: accountIdFor(EVM_SEPOLIA_ID),
       });
+      // Known test tokens. One failing token lookup must not hide the rest of the wallet.
+      if (evm.getTokenBalance) {
+        for (const token of SEPOLIA_TOKENS) {
+          try {
+            const units = await evm.getTokenBalance(token.address, a.evm);
+            assets.push({
+              symbol: token.symbol,
+              name: token.name,
+              balance: formatTokenAmount(units, token.decimals),
+              fiatValueUsd: "0.00",
+              network: "Ethereum Sepolia",
+              chainId: EVM_SEPOLIA_ID,
+              accountId: accountIdFor(EVM_SEPOLIA_ID),
+            });
+          } catch {
+            // skip this token for now
+          }
+        }
+      }
     }
     return assets;
   }
@@ -520,6 +540,29 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     const provider = this.cfg.evm;
     if (!provider) throw noProvider("Ethereum");
     const to = assertEvmAddress(draft.toAddress);
+    const token = findSepoliaToken(draft.fromAsset);
+    if (token) {
+      // The Travel Pocket allowance is measured in coin, not tokens, so tokens cannot be counted against it yet.
+      if (this.cfg.pocket && (await this.cfg.pocket.load())) {
+        throw invalid("Token payments are not covered by the Travel Pocket allowance yet, so they are blocked while a pocket is active.");
+      }
+      const units = parseTokenAmount(draft.amount, token.decimals);
+      const tokenPlan = await planErc20Transfer(provider, a.evm, token, to, units);
+      return {
+        chainId: EVM_SEPOLIA_ID,
+        evm: tokenPlan,
+        review: {
+          chainId: EVM_SEPOLIA_ID,
+          fromAddress: a.evm,
+          toAddress: to,
+          amount: formatTokenAmount(units, token.decimals),
+          assetSymbol: token.symbol,
+          feeEstimate: formatEther(tokenPlan.maxFeeWei),
+          feeAssetSymbol: "SepoliaETH",
+          memo: draft.memo,
+        },
+      };
+    }
     const valueWei = parseEthAmountToWei(draft.amount);
     const plan = await planEvmTransfer(provider, a.evm, to, valueWei);
     return {

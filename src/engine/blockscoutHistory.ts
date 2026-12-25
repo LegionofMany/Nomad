@@ -4,6 +4,7 @@
  * wallet's own address are listed; transfers made inside other contracts are not.
  */
 import { formatEther } from "ethers";
+import { decodeTokenTransfer, findSepoliaTokenByAddress, formatTokenAmount } from "./tokens";
 import type { NomadTransactionHistoryItem } from "../../mobile/nomad/adapters/walletAdapter";
 import { EVM_SEPOLIA_ID } from "./types";
 import { sortHistory } from "./esploraHistory";
@@ -18,6 +19,18 @@ export interface BlockscoutTx {
   fee?: { type?: string; value?: string } | null;
   status?: string | null;
   result?: string | null;
+  timestamp?: string | null;
+  raw_input?: string | null;
+}
+
+/** One token transfer from the indexer's "token-transfers" list. */
+export interface BlockscoutTokenTransfer {
+  transaction_hash: string;
+  log_index?: number | string | null;
+  from?: { hash?: string } | null;
+  to?: { hash?: string } | null;
+  total?: { value?: string | null } | null;
+  token?: { address_hash?: string | null; address?: string | null } | null;
   timestamp?: string | null;
 }
 
@@ -57,6 +70,23 @@ export function blockscoutTxToHistoryItem(t: BlockscoutTx, me: string, nowIso: s
     counterparty = t.from?.hash ?? undefined;
   }
 
+  // A call to one of our known token contracts that moves tokens out of this wallet: show it as a token payment.
+  const knownToken = findSepoliaTokenByAddress(t.to?.hash);
+  const tokenCall = knownToken && from === mine ? decodeTokenTransfer(t.raw_input) : null;
+  if (knownToken && tokenCall) {
+    return {
+      id: t.hash,
+      txHash: t.hash,
+      assetSymbol: knownToken.symbol,
+      amount: formatTokenAmount(tokenCall.value, knownToken.decimals),
+      direction: "sent",
+      status: failed ? "failed" : pending ? "pending" : "confirmed",
+      counterparty: tokenCall.to,
+      chainId: EVM_SEPOLIA_ID,
+      timestamp: t.timestamp && !Number.isNaN(Date.parse(t.timestamp)) ? new Date(t.timestamp).toISOString() : nowIso,
+    };
+  }
+
   const item: NomadTransactionHistoryItem = {
     id: t.hash,
     txHash: t.hash,
@@ -72,10 +102,50 @@ export function blockscoutTxToHistoryItem(t: BlockscoutTx, me: string, nowIso: s
   return item;
 }
 
-export function buildEvmHistory(pages: unknown[][], me: string, nowIso: string): NomadTransactionHistoryItem[] {
+const isTokenTransfer = (v: unknown): v is BlockscoutTokenTransfer => {
+  const t = v as BlockscoutTokenTransfer;
+  return !!t && typeof t.transaction_hash === "string" && /^0x[0-9a-f]{64}$/i.test(t.transaction_hash);
+};
+
+/** Turns one token-transfers record into a history row. Unknown tokens (airdrops) are ignored. */
+export function tokenTransferToHistoryItem(t: BlockscoutTokenTransfer, me: string, nowIso: string): NomadTransactionHistoryItem | null {
+  const token = findSepoliaTokenByAddress(t.token?.address_hash ?? t.token?.address);
+  if (!token) return null;
+  const mine = me.toLowerCase();
+  const from = t.from?.hash?.toLowerCase();
+  const to = t.to?.hash?.toLowerCase();
+  if (from !== mine && to !== mine) return null;
+  const raw = t.total?.value;
+  if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
+  const direction = to === mine && from !== mine ? "received" : from === mine && to !== mine ? "sent" : "fee";
+  return {
+    id: `${t.transaction_hash}#${t.log_index ?? 0}`,
+    txHash: t.transaction_hash,
+    assetSymbol: token.symbol,
+    amount: formatTokenAmount(BigInt(raw), token.decimals),
+    direction,
+    status: "confirmed", // a token transfer only appears once its transaction is in a block
+    counterparty: (direction === "received" ? t.from?.hash : t.to?.hash) ?? undefined,
+    chainId: EVM_SEPOLIA_ID,
+    timestamp: t.timestamp && !Number.isNaN(Date.parse(t.timestamp)) ? new Date(t.timestamp).toISOString() : nowIso,
+  };
+}
+
+export function buildEvmHistory(pages: unknown[][], me: string, nowIso: string, tokenTransfers: unknown[] = []): NomadTransactionHistoryItem[] {
   const seen = new Map<string, NomadTransactionHistoryItem>();
   for (const page of pages) {
     for (const entry of page) if (isTx(entry)) seen.set(entry.hash.toLowerCase(), blockscoutTxToHistoryItem(entry, me, nowIso));
+  }
+  // Token transfers that are not already shown as the wallet's own token payment.
+  for (const entry of tokenTransfers) {
+    if (!isTokenTransfer(entry)) continue;
+    const covered = seen.get(entry.transaction_hash.toLowerCase());
+    if (covered && covered.assetSymbol !== "SepoliaETH") continue; // already a token row from the transaction list
+    const item = tokenTransferToHistoryItem(entry, me, nowIso);
+    if (!item) continue;
+    // The plain "0 ETH" contract-call row for the same transaction would only confuse; the token row replaces it.
+    if (covered && covered.direction === "sent" && covered.amount === "0.0") seen.delete(entry.transaction_hash.toLowerCase());
+    seen.set(item.id.toLowerCase(), item);
   }
   return sortHistory([...seen.values()]);
 }
