@@ -22,7 +22,7 @@ const shortAddress = (a: string) => (a.length > 18 ? `${a.slice(0, 10)}…${a.sl
 export default function WalletHomeScreen() {
   const navigation = useNavigation<any>();
   const { lockWallet } = useAppState();
-  const { totalBalance, assets, loading, error, refresh, getReceiveAddress, history, historyLoading, historyError, historyLoaded, slowPending, refreshHistory, sendTransaction, canSend } = useNomadWallet();
+  const { totalBalance, assets, loading, error, refresh, getReceiveAddress, history, historyLoading, historyError, historyLoaded, slowPending, historyNotice, refreshHistory, sendTransaction, canSend } = useNomadWallet();
 
   // Tell the owner when a payment arrives while the app is open. The first look only records what is there.
   const seenIds = useRef<Set<string> | null>(null);
@@ -216,6 +216,7 @@ export default function WalletHomeScreen() {
             loaded={historyLoaded}
             error={historyError}
             slowPending={slowPending}
+            notice={historyNotice}
             onSpeedUp={canSend ? (item) => void speedUp(item) : undefined}
             onRetry={() => void refreshHistory()}
           />

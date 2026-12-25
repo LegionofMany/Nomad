@@ -25,6 +25,8 @@ export type NomadWalletState = {
   historyLoaded: boolean;
   /** How many transactions have been pending for an hour or more since this phone first saw them. */
   slowPending: number;
+  /** Set when some history could not be loaded but the rest was (for example one network is down). */
+  historyNotice: string | null;
   refreshHistory(): Promise<void>;
   getReceiveAddress(assetSymbol: string): Promise<string>;
   createTransaction(draft: NomadTransactionDraft): Promise<NomadSignedTransaction>;
@@ -71,6 +73,7 @@ export function useNomadWallet(adapterOverride?: NomadOverlayAdapters): NomadWal
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [slowPending, setSlowPending] = useState(0);
+  const [historyNotice, setHistoryNotice] = useState<string | null>(null);
   // When this phone first saw each pending transaction. Kept in memory only.
   const pendingSeen = useRef<Map<string, number>>(new Map());
 
@@ -87,6 +90,8 @@ export function useNomadWallet(adapterOverride?: NomadOverlayAdapters): NomadWal
       pendingSeen.current = trackPending(pendingSeen.current, list, now);
       setSlowPending(countSlowPending(pendingSeen.current, now));
       setHistory(list);
+      const issues = wallet.getHistoryIssues?.() ?? [];
+      setHistoryNotice(issues.length ? issues.join(' ') : null);
       setHistoryLoaded(true);
     } catch (err) {
       // Keep any list we already have; show why the refresh failed.
@@ -136,12 +141,12 @@ export function useNomadWallet(adapterOverride?: NomadOverlayAdapters): NomadWal
   return useMemo(
     () => ({
       totalBalance, assets, loading, error, refresh,
-      history, historyLoading, historyError, historyLoaded, slowPending, refreshHistory,
+      history, historyLoading, historyError, historyLoaded, slowPending, historyNotice, refreshHistory,
       getReceiveAddress, createTransaction, canSend, sendTransaction,
     }),
     [
       totalBalance, assets, loading, error, refresh,
-      history, historyLoading, historyError, historyLoaded, slowPending, refreshHistory,
+      history, historyLoading, historyError, historyLoaded, slowPending, historyNotice, refreshHistory,
       getReceiveAddress, createTransaction, canSend, sendTransaction,
     ],
   );

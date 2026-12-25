@@ -347,6 +347,13 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     }
   }
 
+  private historyIssues: string[] = [];
+
+  /** Problems from the last history load that did not stop it (for example one network's service being down). */
+  getHistoryIssues(): string[] {
+    return [...this.historyIssues];
+  }
+
   async getTransactionHistory(accountId?: string): Promise<NomadTransactionHistoryItem[]> {
     const wantBtc = !accountId || accountId === accountIdFor(BITCOIN_TESTNET_ID);
     const wantEvm = !accountId || accountId === accountIdFor(EVM_SEPOLIA_ID);
@@ -357,14 +364,35 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     // Asking for every account must not fail just because one network has no history source
     // (Sepolia history needs an indexer). Asking for one account explicitly still reports the problem.
     const explicit = !!accountId;
+    // One network's history service being down must not hide the other network's activity.
+    // Problems are kept in historyIssues so the screen can say what is missing.
+    this.historyIssues = [];
+    let tried = 0;
+    let worked = 0;
+    let firstError: unknown;
+    const attempt = async (load: () => Promise<NomadTransactionHistoryItem[]>) => {
+      tried += 1;
+      try {
+        items.push(...(await load()));
+        worked += 1;
+      } catch (error) {
+        if (explicit) throw error;
+        firstError = firstError ?? error;
+        this.historyIssues.push(toFailure(error).message);
+      }
+    };
     if (wantBtc) {
-      if (this.cfg.bitcoin?.getHistory) items.push(...(await this.cfg.bitcoin.getHistory([a.btcReceive, a.btcChange])));
+      const btc = this.cfg.bitcoin;
+      if (btc?.getHistory) await attempt(() => btc.getHistory!([a.btcReceive, a.btcChange]));
       else if (explicit) throw noProvider("Bitcoin transaction history");
     }
     if (wantEvm) {
-      if (this.cfg.evm?.getHistory) items.push(...(await this.cfg.evm.getHistory(a.evm)));
+      const evm = this.cfg.evm;
+      if (evm?.getHistory) await attempt(() => evm.getHistory!(a.evm));
       else if (explicit) throw noProvider("Ethereum transaction history");
     }
+    // Only fail outright when nothing could be loaded at all.
+    if (tried > 0 && worked === 0) throw firstError;
     return sortHistory(items);
   }
 

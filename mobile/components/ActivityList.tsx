@@ -102,13 +102,21 @@ type Props = {
   onRetry: () => void;
   /** Number of transactions that have been pending for an hour or more. */
   slowPending?: number;
+  /** Shown when part of the history could not be loaded but the rest is on screen. */
+  notice?: string | null;
   /** Offered on waiting Bitcoin payments: re-send with a higher fee. */
   onSpeedUp?: (item: NomadTransactionHistoryItem) => void;
 };
 
-export function ActivityList({ items, loading, loaded, error, onRetry, slowPending = 0, onSpeedUp }: Props) {
+export function ActivityList({ items, loading, loaded, error, onRetry, slowPending = 0, notice, onSpeedUp }: Props) {
   return (
     <View>
+      {notice ? (
+        <View style={s.noticeBox}>
+          <Text style={s.noticeText}>Some activity could not be loaded, so the list may be incomplete. {notice}</Text>
+          <Pressable accessibilityRole="button" onPress={onRetry}><Text style={s.retry}>Try again</Text></Pressable>
+        </View>
+      ) : null}
       {slowPending > 0 ? (
         <View style={s.slowBox}>
           <Text style={s.slowText}>
@@ -176,6 +184,8 @@ const s = StyleSheet.create({
   empty: { alignItems: 'center', paddingVertical: 36, paddingHorizontal: 12 },
   emptyTitle: { color: '#fff', fontSize: 16, fontWeight: '800' },
   emptySub: { color: C.muted2, fontSize: 13, textAlign: 'center', lineHeight: 19, marginTop: 8 },
+  noticeBox: { borderWidth: 1, borderColor: C.yellow, backgroundColor: 'rgba(255,200,0,.10)', borderRadius: 12, padding: 12, marginVertical: 10 },
+  noticeText: { color: C.yellow, fontSize: 13, lineHeight: 19 },
   slowBox: { borderWidth: 1, borderColor: C.orange, backgroundColor: 'rgba(255,152,20,.12)', borderRadius: 12, padding: 12, marginVertical: 10 },
   slowText: { color: C.orange, fontSize: 13, lineHeight: 19 },
   exportBtn: { alignSelf: 'center', marginTop: 16, borderWidth: 1, borderColor: C.border, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },

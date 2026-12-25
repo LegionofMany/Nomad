@@ -146,6 +146,8 @@ export type NomadWalletAdapter = {
   getSupportedChains?(): Promise<NomadChain[]>;
   getAccounts?(): Promise<NomadWalletAccount[]>;
   getTransactionHistory?(accountId?: string): Promise<NomadTransactionHistoryItem[]>;
+  /** Problems from the last history load that did not stop it, such as one network being unavailable. */
+  getHistoryIssues?(): string[];
   signTransaction?(draft: NomadTransactionDraft): Promise<NomadSignedTransaction>;
   broadcastTransaction?(signedTransaction: NomadSignedTransaction): Promise<NomadBroadcastResult>;
   restoreFromNomadAuthorization?(authorization: NomadRecoveryAuthorization): Promise<NomadWalletProviderRestorationReceipt>;
