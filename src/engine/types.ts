@@ -17,7 +17,8 @@ export type EngineChainId = typeof BITCOIN_TESTNET_ID | typeof EVM_SEPOLIA_ID;
 /** Extra Ethereum-style test networks (see chains.ts). They share the wallet's one Ethereum address. */
 export type ExtraEvmChainId = "evm-base-sepolia" | "evm-arbitrum-sepolia" | "evm-optimism-sepolia" | "evm-polygon-amoy";
 /** Every network the wallet can send on. Travel Pocket limits only cover EngineChainId networks. */
-export type WalletChainId = EngineChainId | ExtraEvmChainId;
+export const XRP_TESTNET_ID = "xrp-testnet";
+export type WalletChainId = EngineChainId | ExtraEvmChainId | typeof XRP_TESTNET_ID;
 
 /**
  * Where the seed lives. The engine NEVER stores the seed: it asks for a fresh
@@ -94,6 +95,20 @@ export interface EvmChainProvider {
   getHistory?(address: string): Promise<NomadTransactionHistoryItem[]>;
 }
 
+/** What the engine needs from the XRP Ledger test network. */
+export interface XrpAccountInfo {
+  balanceDrops: bigint;
+  sequence: number;
+}
+export interface XrpProvider {
+  /** The account's balance and next sequence number, or null if the account has never been funded. */
+  getAccountInfo(address: string): Promise<XrpAccountInfo | null>;
+  getNetworkParams(): Promise<{ feeDrops: bigint; currentLedger: number; reserveBaseDrops: bigint }>;
+  /** Submits a signed payment (hex) and returns its hash. Throws if the network refuses it. */
+  broadcast(blobHex: string): Promise<string>;
+  getHistory?(address: string): Promise<NomadTransactionHistoryItem[]>;
+}
+
 export interface EngineConfig {
   session: SessionAuthority;
   approval: ApprovalGate;
@@ -101,6 +116,8 @@ export interface EngineConfig {
   evm?: EvmChainProvider;
   /** The extra test networks that are switched on, each with its own connection. */
   evmChains?: Partial<Record<ExtraEvmChainId, EvmChainProvider>>;
+  /** The XRP Ledger test network. Without it, XRP is simply not offered. */
+  xrp?: XrpProvider;
   now?: () => Date;
   /** Where the Travel Pocket is kept. Without it, the engine has no pocket feature. */
   pocket?: PocketStore;

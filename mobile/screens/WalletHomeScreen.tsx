@@ -129,7 +129,7 @@ export default function WalletHomeScreen() {
             <View style={s.avatar}><Text style={s.avatarText}>N</Text></View>
             <View>
               <Text style={s.accountName}>Account 1</Text>
-              <View style={s.networkPill}><View style={s.dot} /><Text style={s.networkText}>{hasEth ? 'Bitcoin Testnet · Ethereum Sepolia' : 'Bitcoin Testnet'}</Text></View>
+              <View style={s.networkPill}><View style={s.dot} /><Text style={s.networkText}>{hasEth ? 'Bitcoin · Ethereum · XRP test networks' : 'Bitcoin Testnet'}</Text></View>
             </View>
           </View>
           <Pressable accessibilityRole="button" onPress={() => void lockWallet()} style={s.lockBtn}><Text style={s.lockText}>Lock</Text></Pressable>

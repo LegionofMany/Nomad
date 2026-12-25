@@ -7,6 +7,7 @@ import { EXTRA_EVM_CHAINS } from "../../src/engine";
 const NETWORK_LABEL: Record<string, string> = {
   "bitcoin-testnet": "Bitcoin Testnet",
   "evm-sepolia": "Ethereum Sepolia",
+  "xrp-testnet": "XRP Testnet",
   ...Object.fromEntries(EXTRA_EVM_CHAINS.map((c) => [c.id, c.name])),
 };
 

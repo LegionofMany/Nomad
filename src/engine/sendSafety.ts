@@ -53,7 +53,7 @@ export function parseRecentRecipients(stored: string | null | undefined): Recent
   return out;
 }
 
-export type AddressKind = "bitcoin-mainnet" | "bitcoin-test" | "ethereum" | "unknown";
+export type AddressKind = "bitcoin-mainnet" | "bitcoin-test" | "ethereum" | "xrp" | "unknown";
 
 /**
  * Tells what kind of address was typed. Note: testnet3, testnet4 and signet all share the same "tb1..."
@@ -62,15 +62,19 @@ export type AddressKind = "bitcoin-mainnet" | "bitcoin-test" | "ethereum" | "unk
 export function classifyAddress(value: string): AddressKind {
   const v = value.trim();
   if (/^0x[0-9a-f]{40}$/i.test(v)) return "ethereum";
+  // XRP addresses start with r and use their own alphabet (no 0, O, I or l). The wallet checks the checksum when you review.
+  if (/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(v)) return "xrp";
   if (/^bc1[ac-hj-np-z02-9]{11,71}$/i.test(v) || /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(v)) return "bitcoin-mainnet";
   if (/^(tb1|bcrt1)[ac-hj-np-z02-9]{11,71}$/i.test(v) || /^[mn2][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(v)) return "bitcoin-test";
   return "unknown";
 }
 
 /** A plain-words warning for the Send screen when the address belongs to the wrong kind of network. */
-export function wrongNetworkWarning(value: string, expected: "bitcoin-mainnet" | "bitcoin-test" | "ethereum"): string | null {
+export function wrongNetworkWarning(value: string, expected: "bitcoin-mainnet" | "bitcoin-test" | "ethereum" | "xrp"): string | null {
   const kind = classifyAddress(value);
   if (kind === "unknown" || kind === expected) return null;
+  if (expected === "xrp") return "This is not an XRP address. XRP test coins can only be sent to an address that starts with r.";
+  if (kind === "xrp") return "This is an XRP address, so it cannot receive this coin. Switch the network to XRP to pay it.";
   if (expected === "ethereum") return "This is a Bitcoin address. Sepolia test ether can only be sent to an Ethereum address that starts with 0x.";
   if (kind === "bitcoin-mainnet") return "This is a real Bitcoin (mainnet) address. This build only sends test coins, which cannot go to a real address.";
   if (kind === "ethereum") return "This is an Ethereum address, not a Bitcoin address. Bitcoin test coins cannot be sent to it.";

@@ -35,7 +35,9 @@ import { SEPOLIA_TOKENS, findSepoliaToken, formatTokenAmount, parseTokenAmount }
 import type { EvmTransferPlan } from "./evm";
 import { NomadEngineError, invalid, locked, noProvider, toFailure } from "./errors";
 import { assertBitcoinTestnetAddress, assertEvmAddress, parseBtcAmountToSats, parseEthAmountToWei } from "./validate";
-import { BITCOIN_TESTNET_ID, EVM_SEPOLIA_ID } from "./types";
+import { BITCOIN_TESTNET_ID, EVM_SEPOLIA_ID, XRP_TESTNET_ID } from "./types";
+import { deriveXrpKey, formatDrops, parseXrpToDrops, planXrpPayment, signXrpPayment } from "./xrp";
+import type { XrpPaymentPlan } from "./xrp";
 import { EXTRA_EVM_CHAINS, findExtraChain, findExtraChainBySymbol } from "./chains";
 import type { ExtraEvmChain } from "./chains";
 import { sortHistory } from "./esploraHistory";
@@ -44,6 +46,7 @@ import type { PocketDefinition, PocketStatus } from "./pocket";
 import type { EngineChainId, EngineConfig, TransactionReview, WalletChainId } from "./types";
 
 const BTC_SYMBOLS = ["BTC", "TBTC"];
+const XRP_SYMBOLS = ["TXRP", "XRP"];
 const EVM_SYMBOLS = ["ETH", "SEPOLIAETH", ...SEPOLIA_TOKENS.map((t) => t.symbol.toUpperCase())];
 
 /** The only structured messages Nomad Connect may sign (a marketplace purchase). */
@@ -52,12 +55,14 @@ const MAX_PENDING = 20;
 
 type Prepared =
   | { chainId: typeof BITCOIN_TESTNET_ID; review: TransactionReview; btc: BitcoinSendPlan; replacement?: boolean }
-  | { chainId: Exclude<WalletChainId, typeof BITCOIN_TESTNET_ID>; review: TransactionReview; evm: EvmTransferPlan; replacement?: boolean };
+  | { chainId: typeof XRP_TESTNET_ID; review: TransactionReview; xrp: XrpPaymentPlan; replacement?: boolean }
+  | { chainId: Exclude<WalletChainId, typeof BITCOIN_TESTNET_ID | typeof XRP_TESTNET_ID>; review: TransactionReview; evm: EvmTransferPlan; replacement?: boolean };
 
 interface Addresses {
   btcReceive: string;
   btcChange: string;
   evm: string;
+  xrp: string;
 }
 
 const accountIdFor = (chainId: WalletChainId) => `${chainId}-0`;
@@ -104,6 +109,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       { id: BITCOIN_TESTNET_ID, name: "Bitcoin Testnet", family: "bitcoin", nativeAsset: "tBTC", testnet: true },
       { id: EVM_SEPOLIA_ID, name: "Ethereum Sepolia", family: "evm", nativeAsset: "SepoliaETH", testnet: true },
       ...this.configuredExtras().map((c) => ({ id: c.id, name: c.name, family: "evm" as const, nativeAsset: c.nativeSymbol, testnet: true })),
+      ...(this.cfg.xrp ? [{ id: XRP_TESTNET_ID, name: "XRP Testnet", family: "xrpl" as const, nativeAsset: "tXRP", testnet: true }] : []),
     ];
   }
 
@@ -136,13 +142,16 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     for (const c of this.configuredExtras()) {
       accounts.push({ id: accountIdFor(c.id), label: c.name, address: a.evm, assetSymbol: c.nativeSymbol, chainId: c.id, derivationPath: "m/44'/60'/0'/0/0" });
     }
+    if (this.cfg.xrp) {
+      accounts.push({ id: accountIdFor(XRP_TESTNET_ID), label: "XRP Testnet", address: a.xrp, assetSymbol: "tXRP", chainId: XRP_TESTNET_ID, derivationPath: "m/44'/144'/0'/0/0" });
+    }
     return accounts;
   }
 
   async getAssets(): Promise<NomadAsset[]> {
     const { bitcoin, evm } = this.cfg;
     const extras = this.configuredExtras();
-    if (!bitcoin && !evm && extras.length === 0) throw noProvider("blockchain");
+    if (!bitcoin && !evm && extras.length === 0 && !this.cfg.xrp) throw noProvider("blockchain");
     const a = await this.loadAddresses();
     const assets: NomadAsset[] = [];
 
@@ -209,6 +218,22 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       })
     );
     for (const item of extraAssets) if (item) assets.push(item);
+    if (this.cfg.xrp) {
+      try {
+        const info = await this.cfg.xrp.getAccountInfo(a.xrp);
+        assets.push({
+          symbol: "tXRP",
+          name: "XRP Testnet",
+          balance: formatDrops(info?.balanceDrops ?? 0n),
+          fiatValueUsd: "0.00",
+          network: "XRP Testnet",
+          chainId: XRP_TESTNET_ID,
+          accountId: accountIdFor(XRP_TESTNET_ID),
+        });
+      } catch {
+        // XRP being unreachable must not hide the other networks
+      }
+    }
     return assets;
   }
 
@@ -222,7 +247,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     const chain = this.resolveChain(assetSymbol, chainId);
     if (accountId && accountId !== accountIdFor(chain)) throw invalid("That account does not exist on this network.");
     const a = await this.loadAddresses();
-    return chain === BITCOIN_TESTNET_ID ? a.btcReceive : a.evm;
+    return chain === BITCOIN_TESTNET_ID ? a.btcReceive : chain === XRP_TESTNET_ID ? a.xrp : a.evm;
   }
 
   // ---- transactions ----------------------------------------------------
@@ -274,6 +299,13 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       });
       this.pending.set(txid, { chainId: BITCOIN_TESTNET_ID, raw: rawHex });
       return { status: "signed", txHash: txid, rawTransaction: rawHex };
+    }
+
+    if (prepared.chainId === XRP_TESTNET_ID) {
+      const xrpPlan = prepared.xrp;
+      const { blobHex, hash: xrpHash } = await this.withSeed((seed) => signXrpPayment(xrpPlan, deriveXrpKey(seed, 0).privateKey));
+      this.pending.set(xrpHash, { chainId: XRP_TESTNET_ID, raw: blobHex });
+      return { status: "signed", txHash: xrpHash, rawTransaction: blobHex };
     }
 
     const { rawHex, hash } = await this.withSeed((seed) => signEvmTransfer(prepared.evm, deriveEvmKey(seed, 0).privateKey));
@@ -365,7 +397,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       throw invalid("This wallet only sends transactions it has just signed. Create and approve the transaction again.");
     }
     const extra = findExtraChain(entry.chainId);
-    const provider = entry.chainId === BITCOIN_TESTNET_ID ? this.cfg.bitcoin : extra ? this.cfg.evmChains?.[extra.id] : this.cfg.evm;
+    const provider = entry.chainId === BITCOIN_TESTNET_ID ? this.cfg.bitcoin : entry.chainId === XRP_TESTNET_ID ? this.cfg.xrp : extra ? this.cfg.evmChains?.[extra.id] : this.cfg.evm;
     if (!provider) throw noProvider("blockchain");
 
     try {
@@ -394,7 +426,8 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     const wantBtc = !accountId || accountId === accountIdFor(BITCOIN_TESTNET_ID);
     const wantEvm = !accountId || accountId === accountIdFor(EVM_SEPOLIA_ID);
     const wantExtras = this.configuredExtras().filter((c) => !accountId || accountId === accountIdFor(c.id));
-    if (!wantBtc && !wantEvm && wantExtras.length === 0) throw invalid("That account does not exist.");
+    const wantXrp = !!this.cfg.xrp && (!accountId || accountId === accountIdFor(XRP_TESTNET_ID));
+    if (!wantBtc && !wantEvm && wantExtras.length === 0 && !wantXrp) throw invalid("That account does not exist.");
     const a = await this.loadAddresses();
     const items: NomadTransactionHistoryItem[] = [];
 
@@ -432,6 +465,11 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       const p = this.cfg.evmChains?.[chain.id];
       if (p?.getHistory) await attempt(() => p.getHistory!(a.evm));
       else if (explicit) throw noProvider(chain.name + " transaction history");
+    }
+    if (wantXrp) {
+      const x = this.cfg.xrp;
+      if (x?.getHistory) await attempt(() => x.getHistory!(a.xrp));
+      else if (explicit) throw noProvider("XRP transaction history");
     }
     // Only fail outright when nothing could be loaded at all.
     if (tried > 0 && worked === 0) throw firstError;
@@ -489,7 +527,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
     this.addresses = await this.withSeed((seed) => {
       const receive = deriveBitcoinTestnetKey(seed, 0, false);
       const change = deriveBitcoinTestnetKey(seed, 0, true);
-      const result: Addresses = { btcReceive: receive.address, btcChange: change.address, evm: deriveEvmKey(seed, 0).address };
+      const result: Addresses = { btcReceive: receive.address, btcChange: change.address, evm: deriveEvmKey(seed, 0).address, xrp: deriveXrpKey(seed, 0).address };
       this.wipeKey(receive);
       this.wipeKey(change);
       return result;
@@ -500,7 +538,7 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
   private resolveChain(assetSymbol?: string, chainId?: string): WalletChainId {
     let chain: WalletChainId | null = null;
     if (chainId) {
-      if (chainId !== BITCOIN_TESTNET_ID && chainId !== EVM_SEPOLIA_ID && !findExtraChain(chainId)) {
+      if (chainId !== BITCOIN_TESTNET_ID && chainId !== EVM_SEPOLIA_ID && chainId !== XRP_TESTNET_ID && !findExtraChain(chainId)) {
         throw new NomadEngineError(
           "unsupported_chain",
           "This wallet is testnet-only. Only Bitcoin Testnet, Ethereum Sepolia and the other listed test networks are available.",
@@ -514,7 +552,9 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
       ? BITCOIN_TESTNET_ID
       : EVM_SYMBOLS.includes(symbol)
         ? EVM_SEPOLIA_ID
-        : findExtraChainBySymbol(symbol)?.id ?? null;
+        : XRP_SYMBOLS.includes(symbol)
+          ? XRP_TESTNET_ID
+          : findExtraChainBySymbol(symbol)?.id ?? null;
     if (!chain && !bySymbol) throw new NomadEngineError("unsupported_chain", "That asset is not supported on the testnet wallet.", true);
     if (chain && bySymbol && chain !== bySymbol) throw invalid("The asset does not belong to the selected network.");
     return (chain ?? bySymbol) as WalletChainId;
@@ -607,6 +647,31 @@ export class NomadWalletEngine implements ClonedWalletEngineBridge {
           feeEstimate: formatSats(plan.feeSats),
           feeAssetSymbol: "tBTC",
           memo: draft.memo,
+        },
+      };
+    }
+
+    if (chain === XRP_TESTNET_ID) {
+      const xrp = this.cfg.xrp;
+      if (!xrp) throw noProvider("XRP");
+      if (this.cfg.pocket && (await this.cfg.pocket.load())) {
+        throw invalid("XRP payments are not covered by the Travel Pocket allowance yet, so they are blocked while a pocket is active.");
+      }
+      const amountDrops = parseXrpToDrops(draft.amount);
+      const tag = draft.memo && /^\d{1,10}$/.test(draft.memo.trim()) ? Number(draft.memo.trim()) : undefined;
+      const xrpPlan = await planXrpPayment(xrp, a.xrp, draft.toAddress.trim(), amountDrops, tag);
+      return {
+        chainId: XRP_TESTNET_ID,
+        xrp: xrpPlan,
+        review: {
+          chainId: XRP_TESTNET_ID,
+          fromAddress: a.xrp,
+          toAddress: xrpPlan.to,
+          amount: formatDrops(amountDrops),
+          assetSymbol: "tXRP",
+          feeEstimate: formatDrops(xrpPlan.feeDrops),
+          feeAssetSymbol: "tXRP",
+          memo: tag !== undefined ? `Destination tag: ${tag}` : undefined,
         },
       };
     }

@@ -18,7 +18,8 @@ import { pickFeeRate, type FeePriority } from "./feeRates";
 import { DEFAULT_SEPOLIA_HISTORY_URL, SEPOLIA_HISTORY_OPTIONS, buildEvmHistory } from "./blockscoutHistory";
 import type { HistoryOptions } from "./blockscoutHistory";
 import type { ExtraEvmChain } from "./chains";
-import type { BitcoinProvider, BitcoinUtxo, EvmChainProvider } from "./types";
+import type { BitcoinProvider, BitcoinUtxo, EvmChainProvider, XrpProvider } from "./types";
+import { buildXrpHistory } from "./xrpHistory";
 import { SEPOLIA_CHAIN_ID } from "./types";
 import { NomadEngineError } from "./errors";
 
@@ -148,6 +149,86 @@ export function createEsploraProvider(
         }
       }
       return buildHistory(pages, addresses, Math.floor(Date.now() / 1000));
+    },
+  };
+}
+
+export const DEFAULT_XRP_TESTNET_RPC_URL = "https://s.altnet.rippletest.net:51234";
+
+/** The XRP Ledger test network over its public JSON-RPC. Only the public address and signed payments leave the phone. */
+export function createXrpProvider(rpcUrl: string = DEFAULT_XRP_TESTNET_RPC_URL, fetchFn: FetchLike = (globalThis as any).fetch): XrpProvider {
+  if (!/^https:\/\//.test(rpcUrl)) throw new Error("XRP RPC URL must use https");
+  const fail = (msg: string) => new NomadEngineError("missing_provider", msg, true);
+
+  async function call(method: string, params: Record<string, unknown> = {}): Promise<any> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let text: string;
+    try {
+      const res = await Promise.race([
+        fetchFn(rpcUrl, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ method, params: [params] }) }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), REQUEST_TIMEOUT_MS);
+        }),
+      ]);
+      text = await res.text();
+      if (!res.ok) throw fail(`The XRP test network returned an error (${res.status}).`);
+    } catch (e) {
+      if (e instanceof NomadEngineError) throw e;
+      throw fail("Could not reach the XRP test network. Check your connection and try again.");
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    let result: any;
+    try {
+      result = JSON.parse(text).result;
+    } catch {
+      result = undefined;
+    }
+    if (!result || typeof result !== "object") throw fail("The XRP test network sent an answer that could not be read.");
+    return result;
+  }
+
+  return {
+    async getAccountInfo(address) {
+      const r = await call("account_info", { account: address, ledger_index: "current" });
+      if (r.status === "error") {
+        if (r.error === "actNotFound") return null;
+        throw fail(`The XRP test network could not look up the account (${String(r.error)}).`);
+      }
+      const balance = r.account_data?.Balance;
+      const sequence = r.account_data?.Sequence;
+      if (typeof balance !== "string" || !/^\d+$/.test(balance) || !Number.isInteger(sequence)) throw fail("The XRP test network sent account data that could not be read.");
+      return { balanceDrops: BigInt(balance), sequence };
+    },
+    async getNetworkParams() {
+      const [fee, state] = await Promise.all([call("fee"), call("server_state")]);
+      const open = fee.drops?.open_ledger_fee;
+      const base = fee.drops?.base_fee;
+      const feeStr = typeof open === "string" && /^\d+$/.test(open) ? open : base;
+      const ledger = Number(fee.current_ledger_index);
+      const reserve = state.state?.validated_ledger?.reserve_base;
+      if (typeof feeStr !== "string" || !/^\d+$/.test(feeStr) || !Number.isInteger(ledger) || !Number.isInteger(reserve)) {
+        throw fail("The XRP test network did not return fee data.");
+      }
+      return { feeDrops: BigInt(feeStr), currentLedger: ledger, reserveBaseDrops: BigInt(reserve) };
+    },
+    async broadcast(blobHex) {
+      const r = await call("submit", { tx_blob: blobHex });
+      const code = String(r.engine_result ?? r.error ?? "unknown");
+      if (code !== "tesSUCCESS" && code !== "terQUEUED") {
+        throw fail(`The XRP test network did not accept the payment (${code}${r.engine_result_message ? ": " + r.engine_result_message : ""}).`);
+      }
+      const hash = r.tx_json?.hash;
+      if (typeof hash !== "string") throw fail("The XRP test network accepted the payment but did not return its ID.");
+      return hash.toUpperCase();
+    },
+    async getHistory(address) {
+      const r = await call("account_tx", { account: address, ledger_index_min: -1, ledger_index_max: -1, limit: 30 });
+      if (r.status === "error") {
+        if (r.error === "actNotFound") return [];
+        throw fail("XRP history is unavailable right now.");
+      }
+      return buildXrpHistory(Array.isArray(r.transactions) ? r.transactions : [], address, new Date().toISOString());
     },
   };
 }
