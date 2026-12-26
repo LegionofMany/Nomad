@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { isTronAddress, isXrpAddress } from '../../src/engine';
@@ -126,10 +126,15 @@ export default function ReceiveBitcoinScreen() {
   const navigation = useNavigation<any>();
   const { compact, width } = useNomadLayout();
   const { getReceiveAddress, canSend, assets } = useNomadWallet();
-  const [chain, setChain] = useState<'btc' | 'eth' | 'xrp' | 'tron'>('btc');
+  const route = useRoute<any>();
+  const requested = route.params?.chain;
+  const isChainKey = (v: unknown): v is 'btc' | 'eth' | 'xrp' | 'tron' => v === 'btc' || v === 'eth' || v === 'xrp' || v === 'tron';
+  const [chain, setChain] = useState<'btc' | 'eth' | 'xrp' | 'tron'>(isChainKey(requested) ? requested : 'btc');
+  useEffect(() => { if (isChainKey(requested)) setChain(requested); }, [requested]);
   const isEth = chain === 'eth';
   const isXrp = chain === 'xrp';
   const isTron = chain === 'tron';
+  const assetName = isTron ? 'Tron' : isXrp ? 'XRP' : isEth ? 'Ethereum' : 'Bitcoin';
   const hasEth = canSend && assets.some((a) => typeof a.chainId === 'string' && a.chainId.startsWith('evm-'));
   const hasXrp = canSend && assets.some((a) => a.chainId === 'xrp-testnet');
   const hasTron = canSend && assets.some((a) => a.chainId === 'tron-nile');
@@ -170,7 +175,7 @@ export default function ReceiveBitcoinScreen() {
     } catch (nextError) {
       setAddress(previewAddress);
       setSource('preview');
-      setError(nextError instanceof Error ? nextError.message : 'Unable to load the live Bitcoin receive address.');
+      setError(nextError instanceof Error ? nextError.message : `Unable to load the live ${assetName} receive address.`);
     }
   }, [getReceiveAddress, previewAddress, canSend, isEth, isXrp, isTron]);
 
@@ -269,22 +274,22 @@ export default function ReceiveBitcoinScreen() {
             <View style={[styles.verifiedRow, compact && styles.verifiedRowCompact]}>
               <VerifiedShield color={addressColor} size={compact ? 18 : 22} />
               <Text style={[styles.verifiedText, compact && styles.verifiedTextCompact]}>
-                {source === 'loading' ? `Loading your ${isEth ? 'Ethereum' : 'BTC'} address…` : source === 'live' ? `This is your ${isEth ? 'Ethereum' : 'BTC'} address` : canSend ? 'Wallet address unavailable. Unlock and retry.' : 'Preview address — live wallet unavailable'}
+                {source === 'loading' ? `Loading your ${assetName} address…` : source === 'live' ? `This is your ${assetName} address` : canSend ? 'Wallet address unavailable. Unlock and retry.' : 'Preview address — live wallet unavailable'}
               </Text>
             </View>
             <Text style={[styles.shareHint, compact && styles.shareHintCompact]}>Share this address to receive payments</Text>
           </View>
         ) : (
           <View style={[styles.addressHero, compact && styles.addressHeroCompact]}>
-            <ReceiveIcon kind="bitcoin" size={compact ? 47 : 68} />
-            <Text style={[styles.addressHeroTitle, compact && styles.addressHeroTitleCompact]}>{isEth ? 'Your Ethereum Address' : 'Your Bitcoin Address'}</Text>
+            <ReceiveIcon kind={isEth || isXrp || isTron ? 'address' : 'bitcoin'} size={compact ? 47 : 68} />
+            <Text style={[styles.addressHeroTitle, compact && styles.addressHeroTitleCompact]}>{`Your ${assetName} Address`}</Text>
             <Text style={[styles.addressHeroSub, compact && styles.addressHeroSubCompact]}>{networkName} · Tap Copy Address before sharing</Text>
             <Text selectable style={[styles.largeAddress, compact && styles.largeAddressCompact]}>{source === 'loading' ? 'Loading wallet address…' : address || 'Unavailable'}</Text>
             <View style={[styles.uriBox, compact && styles.uriBoxCompact]}>
-              <Text style={styles.uriLabel}>{isEth ? 'Ethereum' : 'Bitcoin'} payment URI</Text>
+              <Text style={styles.uriLabel}>{assetName} payment request</Text>
               <Text selectable numberOfLines={2} style={[styles.uriText, compact && styles.uriTextCompact]}>{paymentUri}</Text>
             </View>
-            <Pressable accessibilityLabel="Copy Bitcoin payment request" accessibilityRole="button" onPress={() => void copyText(paymentUri, (isEth ? 'Ethereum payment URI copied' : 'Bitcoin payment URI copied'))} style={[styles.copyPaymentButton, compact && styles.copyPaymentButtonCompact]}>
+            <Pressable accessibilityLabel={`Copy ${assetName} payment request`} accessibilityRole="button" onPress={() => void copyText(paymentUri, `${assetName} payment request copied`)} style={[styles.copyPaymentButton, compact && styles.copyPaymentButtonCompact]}>
               <ReceiveIcon kind="copy" size={compact ? 19 : 23} />
               <Text style={[styles.copyPaymentText, compact && styles.copyPaymentTextCompact]}>Copy Payment Request</Text>
             </Pressable>
@@ -294,7 +299,7 @@ export default function ReceiveBitcoinScreen() {
         <View style={[styles.addressBox, compact && styles.addressBoxCompact]}>
           <View style={styles.addressHeadingRow}>
             <View>
-              <Text style={[styles.addressLabel, compact && styles.addressLabelCompact]}>{isEth ? 'Your Ethereum Address' : 'Your Bitcoin Address'}</Text>
+              <Text style={[styles.addressLabel, compact && styles.addressLabelCompact]}>{`Your ${assetName} Address`}</Text>
               <Text style={[styles.networkLabel, compact && styles.networkLabelCompact]}>{networkName}</Text>
             </View>
             <View style={[styles.sourcePill, source === 'live' ? styles.sourceLive : styles.sourcePreview]}>
@@ -303,7 +308,7 @@ export default function ReceiveBitcoinScreen() {
           </View>
           <View style={[styles.addressLine, compact && styles.addressLineCompact]}>
             <Text selectable numberOfLines={compact ? 2 : 1} style={[styles.addressText, compact && styles.addressTextCompact]}>{source === 'loading' ? 'Loading wallet address…' : address || 'Unavailable'}</Text>
-            <Pressable accessibilityLabel="Copy Bitcoin address" accessibilityRole="button" onPress={() => void copyText(address, (isEth ? 'Ethereum address copied' : 'Bitcoin address copied'))} style={[styles.copySquare, compact && styles.copySquareCompact]}>
+            <Pressable accessibilityLabel={`Copy ${assetName} address`} accessibilityRole="button" onPress={() => void copyText(address, `${assetName} address copied`)} style={[styles.copySquare, compact && styles.copySquareCompact]}>
               <ReceiveIcon kind="copy" size={compact ? 19 : 24} />
             </Pressable>
           </View>
@@ -318,7 +323,7 @@ export default function ReceiveBitcoinScreen() {
 
         <View style={[styles.actionRow, compact && styles.actionRowCompact]}>
           <ActionButton compact={compact} icon="share" label="Share" onPress={() => void shareAddress()} />
-          <ActionButton compact={compact} icon="copy" label="Copy Address" onPress={() => void copyText(address, (isEth ? 'Ethereum address copied' : 'Bitcoin address copied'))} />
+          <ActionButton compact={compact} icon="copy" label="Copy Address" onPress={() => void copyText(address, `${assetName} address copied`)} />
         </View>
 
         <View style={[styles.importantBox, compact && styles.importantBoxCompact]}>

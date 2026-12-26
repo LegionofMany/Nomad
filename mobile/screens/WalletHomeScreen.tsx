@@ -19,6 +19,22 @@ type Tab = 'assets' | 'activity';
 
 const shortAddress = (a: string) => (a.length > 18 ? `${a.slice(0, 10)}…${a.slice(-6)}` : a);
 
+type NetKey = 'btc' | 'eth' | 'xrp' | 'tron';
+const NETS: Record<NetKey, { label: string; name: string; pill: string; symbol: string; coin: string }> = {
+  btc: { label: 'Bitcoin', name: 'Bitcoin', pill: 'Bitcoin Testnet', symbol: 'BTC', coin: 'BTC' },
+  eth: { label: 'Ethereum', name: 'Ethereum', pill: 'Ethereum test networks', symbol: 'SepoliaETH', coin: 'ETH' },
+  xrp: { label: 'XRP', name: 'XRP', pill: 'XRP Testnet', symbol: 'tXRP', coin: 'XRP' },
+  tron: { label: 'Tron', name: 'Tron', pill: 'Tron Nile Testnet', symbol: 'tTRX', coin: 'TRX' },
+};
+const NET_ORDER: NetKey[] = ['btc', 'eth', 'xrp', 'tron'];
+const netOf = (a: { chainId?: unknown }): NetKey => {
+  const id = String(a.chainId ?? '');
+  if (id === 'xrp-testnet') return 'xrp';
+  if (id === 'tron-nile') return 'tron';
+  if (id.startsWith('evm-')) return 'eth';
+  return 'btc';
+};
+
 export default function WalletHomeScreen() {
   const navigation = useNavigation<any>();
   const { lockWallet } = useAppState();
@@ -81,36 +97,35 @@ export default function WalletHomeScreen() {
   const [address, setAddress] = useState('');
   const [showFull, setShowFull] = useState(false);
   const [tab, setTab] = useState<Tab>('assets');
+  const [net, setNet] = useState<NetKey>('btc');
+  const available = NET_ORDER.filter((k) => k === 'btc' || assets.some((a) => netOf(a) === k));
 
+  // If the chosen network disappears (for example after a reload), go back to Bitcoin.
+  useEffect(() => {
+    if (!available.includes(net)) setNet('btc');
+  }, [available, net]);
+
+  // The address shown always belongs to the chosen network. It is cleared first so a stale one can never show.
   useEffect(() => {
     let cancelled = false;
-    getReceiveAddress('BTC')
-      .then((a) => { if (!cancelled) setAddress(a); })
+    setAddress('');
+    setShowFull(false);
+    getReceiveAddress(NETS[net].symbol)
+      .then((a) => { if (!cancelled) setAddress(a.replace(/^BTC:/i, '').trim()); })
       .catch(() => { if (!cancelled) setAddress(''); });
     return () => { cancelled = true; };
-  }, [getReceiveAddress]);
+  }, [getReceiveAddress, net]);
 
-  // Ethereum Sepolia address, only when that network is connected on this phone.
-  const hasEth = assets.some((a) => a.symbol.toUpperCase() === 'SEPOLIAETH');
-  const [ethAddress, setEthAddress] = useState('');
-  useEffect(() => {
-    let cancelled = false;
-    if (!hasEth) { setEthAddress(''); return undefined; }
-    getReceiveAddress('SepoliaETH')
-      .then((a) => { if (!cancelled) setEthAddress(a); })
-      .catch(() => { if (!cancelled) setEthAddress(''); });
-    return () => { cancelled = true; };
-  }, [getReceiveAddress, hasEth]);
-
-  const main = assets.find((a) => /btc/i.test(a.symbol)) ?? assets[0];
-  const mainAmount = main ? `${main.balance} ${main.symbol}` : totalBalance;
+  const shown = assets.filter((a) => netOf(a) === net);
+  const main = shown.find((a) => a.symbol.toLowerCase() === NETS[net].symbol.toLowerCase()) ?? shown[0];
+  const mainAmount = main ? `${main.balance} ${main.symbol}` : net === 'btc' ? totalBalance : `0 ${NETS[net].coin}`;
 
   const Action = ({ label, icon, route, off }: { label: string; icon: any; route?: string; off?: boolean }) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={off}
-      onPress={() => route && navigation.navigate(route)}
+      onPress={() => route && navigation.navigate(route, { chain: net })}
       style={[s.action, off && { opacity: 0.4 }]}
     >
       <View style={s.actionIcon}><NomadGlyph kind={icon} color="#fff" size={22} /></View>
@@ -129,10 +144,25 @@ export default function WalletHomeScreen() {
             <View style={s.avatar}><Text style={s.avatarText}>N</Text></View>
             <View>
               <Text style={s.accountName}>Account 1</Text>
-              <View style={s.networkPill}><View style={s.dot} /><Text style={s.networkText}>{hasEth ? 'Bitcoin · Ethereum · XRP test networks' : 'Bitcoin Testnet'}</Text></View>
+              <View style={s.networkPill}><View style={s.dot} /><Text style={s.networkText}>{NETS[net].pill}</Text></View>
             </View>
           </View>
           <Pressable accessibilityRole="button" onPress={() => void lockWallet()} style={s.lockBtn}><Text style={s.lockText}>Lock</Text></Pressable>
+        </View>
+
+        <View style={s.netRow}>
+          {available.map((k) => (
+            <Pressable
+              key={k}
+              accessibilityRole="button"
+              accessibilityLabel={`Show ${NETS[k].label} account`}
+              accessibilityState={{ selected: net === k }}
+              onPress={() => setNet(k)}
+              style={[s.netChip, net === k && s.netChipOn]}
+            >
+              <Text style={[s.netChipText, net === k && s.netChipTextOn]}>{NETS[k].label}</Text>
+            </Pressable>
+          ))}
         </View>
 
         {address ? (
@@ -144,21 +174,11 @@ export default function WalletHomeScreen() {
         {address ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Share or copy your Bitcoin test address"
+            accessibilityLabel={`Copy or share your ${NETS[net].name} address`}
             onPress={() => Share.share({ message: address }).catch(() => undefined)}
             style={s.shareAddress}
           >
-            <Text style={s.shareAddressText}>{ethAddress ? 'Copy or share Bitcoin address' : 'Copy or share address'}</Text>
-          </Pressable>
-        ) : null}
-        {ethAddress ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Share or copy your Ethereum Sepolia test address"
-            onPress={() => Share.share({ message: ethAddress }).catch(() => undefined)}
-            style={s.shareAddress}
-          >
-            <Text style={s.shareAddressText}>Copy or share Ethereum address ({shortAddress(ethAddress)})</Text>
+            <Text style={s.shareAddressText}>Copy or share {NETS[net].name} address</Text>
           </Pressable>
         ) : null}
 
@@ -190,8 +210,8 @@ export default function WalletHomeScreen() {
         </View>
 
         {tab === 'assets' ? (
-          assets.length ? (
-            assets.map((a, i) => (
+          shown.length ? (
+            shown.map((a, i) => (
               <View key={`${a.symbol}-${i}`} style={s.row}>
                 <View style={s.coin}><Text style={s.coinText}>{a.symbol.slice(0, 1)}</Text></View>
                 <View style={{ flex: 1 }}>
@@ -246,6 +266,11 @@ const s = StyleSheet.create({
   addressChip: { alignSelf: 'center', marginTop: 20, borderRadius: 14, backgroundColor: C.panel2, borderWidth: 1, borderColor: C.borderSoft, paddingHorizontal: 14, paddingVertical: 8, alignItems: 'center', maxWidth: '100%' },
   addressText: { color: C.muted, fontSize: 12 },
   addressHint: { color: C.muted2, fontSize: 10, marginTop: 2 },
+  netRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 18 },
+  netChip: { borderWidth: 1, borderColor: C.border, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 },
+  netChipOn: { borderColor: C.green, backgroundColor: 'rgba(34,214,127,.12)' },
+  netChipText: { color: C.muted, fontSize: 13, fontWeight: '800' },
+  netChipTextOn: { color: C.green },
   shareAddress: { alignSelf: 'center', marginTop: 10, paddingHorizontal: 14, paddingVertical: 6 },
   shareAddressText: { color: C.blue, fontSize: 13, fontWeight: '800' },
   balanceBox: { alignItems: 'center', marginTop: 26, marginBottom: 26 },

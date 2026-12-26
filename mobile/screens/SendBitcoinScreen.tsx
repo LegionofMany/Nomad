@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { useNomadSecurity, useNomadWallet } from '../nomad';
@@ -121,7 +121,11 @@ export default function SendBitcoinScreen() {
   const navigation = useNavigation<any>();
   const { compact } = useNomadLayout();
   const { assets, createTransaction, canSend, sendTransaction, getReceiveAddress, error: walletError } = useNomadWallet();
-  const [chain, setChain] = useState<'btc' | 'eth' | 'xrp' | 'tron'>('btc');
+  const route = useRoute<any>();
+  const requested = route.params?.chain;
+  const isChainKey = (v: unknown): v is 'btc' | 'eth' | 'xrp' | 'tron' => v === 'btc' || v === 'eth' || v === 'xrp' || v === 'tron';
+  const [chain, setChain] = useState<'btc' | 'eth' | 'xrp' | 'tron'>(isChainKey(requested) ? requested : 'btc');
+  useEffect(() => { if (isChainKey(requested)) setChain(requested); }, [requested]);
   const isEth = chain === 'eth';
   const isXrp = chain === 'xrp';
   const isTron = chain === 'tron';
